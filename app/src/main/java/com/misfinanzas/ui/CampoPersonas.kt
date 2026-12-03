@@ -31,7 +31,7 @@ private const val MAX_SIN_BUSCAR = 12
 /**
  * Para elegir a quién: la gente que ya tienes (Me deben, Debo, Grupos) como fichas que se tocan, igual
  * que las categorías. Al escribir se filtran y sugiere la parecida ("Anaa" → Ana), para no terminar
- * con cuatro Rebes; si es alguien nuevo, "Agregar «nombre»". Con [varias] se eligen varias personas.
+ * con cuatro Anas; si es alguien nuevo, "Agregar «nombre»". Con [varias] se eligen varias personas.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

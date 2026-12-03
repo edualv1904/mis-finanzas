@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -62,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.misfinanzas.R
 import com.misfinanzas.Ciclo
 import com.misfinanzas.Ciclos
+import com.misfinanzas.EstadosTarjeta
 import com.misfinanzas.FinanzasViewModel
 import com.misfinanzas.Meses
 import com.misfinanzas.Tipos
@@ -88,6 +91,7 @@ private fun List<Transaccion>.gastoEn(tarjeta: String, dias: ClosedRange<LocalDa
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PantallaTarjetas(vm: FinanzasViewModel, botonMenu: @Composable () -> Unit) {
+    val ctx = LocalContext.current
     val tarjetas by vm.tarjetasConfig.collectAsStateWithLifecycle()
     val movimientos by vm.recientes.collectAsStateWithLifecycle()
     val primeraFecha by vm.primeraFecha.collectAsStateWithLifecycle()
@@ -95,6 +99,10 @@ fun PantallaTarjetas(vm: FinanzasViewModel, botonMenu: @Composable () -> Unit) {
     val primerDia = primeraFecha?.let(::diaDe)
     val hoy = LocalDate.now()
     var editando by remember { mutableStateOf<TarjetaConfig?>(null) }
+    // 0 = hoy; 1 = un corte atrás, etc.
+    var atras by remember { mutableStateOf(0) }
+    var montoBanco by remember { mutableStateOf<Pair<String, LocalDate>?>(null) }
+    remember { EstadosTarjeta.cargar(ctx) }
 
     var detalle by remember { mutableStateOf<String?>(null) }
     val enDetalle = tarjetas.firstOrNull { it.nombre == detalle }
@@ -113,15 +121,40 @@ fun PantallaTarjetas(vm: FinanzasViewModel, botonMenu: @Composable () -> Unit) {
     ) { padding ->
         LazyColumn(
             Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 88.dp),
+            contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item(key = "navegar") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { atras++ }, enabled = atras < 12) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Mes anterior")
+                    }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            when (atras) {
+                                0 -> "Ahora"
+                                1 -> "Hace un corte"
+                                else -> "Hace $atras cortes"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (atras > 0) {
+                            TextButton(onClick = { atras = 0 }, contentPadding = PaddingValues(0.dp)) { Text("Volver a hoy") }
+                        }
+                    }
+                    IconButton(onClick = { atras-- }, enabled = atras > 0) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente")
+                    }
+                }
+            }
             items(tarjetas, key = { it.nombre }) { t ->
-                val ciclo = Ciclos.para(t.diaCorte, t.diaLimite, hoy)
+                val ciclo = Ciclos.haceCortes(t.diaCorte, t.diaLimite, hoy, atras)
                 TarjetaCard(
                     t = t,
                     ciclo = ciclo,
                     hoy = hoy,
+                    esHoy = atras == 0,
                     gastoActual = movimientos.gastoEn(t.nombre, ciclo.periodoActual),
                     gastoCerrado = movimientos.gastoEn(t.nombre, ciclo.periodoCerrado),
                     // Si el periodo empezó antes del primer movimiento registrado, el monto está incompleto.
@@ -131,6 +164,7 @@ fun PantallaTarjetas(vm: FinanzasViewModel, botonMenu: @Composable () -> Unit) {
                     actualIncompleto = primerDia == null || ciclo.periodoActual.start < primerDia,
                     onAbrir = { detalle = t.nombre },
                     onPagada = { pagada -> vm.guardarTarjeta(t.copy(pagadoCorte = if (pagada) ciclo.ultimoCorte.toEpochDay() else null)) },
+                    onMontoBanco = { corte -> montoBanco = t.nombre to corte },
                 )
             }
         }
@@ -144,6 +178,45 @@ fun PantallaTarjetas(vm: FinanzasViewModel, botonMenu: @Composable () -> Unit) {
             onCerrar = { editando = null },
         )
     }
+    montoBanco?.let { (tarjeta, corte) ->
+        DialogoMontoBanco(tarjeta, corte, onCerrar = { montoBanco = null })
+    }
+}
+
+/** Lo que cobra el banco en un corte: lo escrito a mano manda; si no hay, lo que la app vio. */
+@Composable
+private fun MontoCorte(
+    tarjeta: String,
+    corte: LocalDate,
+    gastoApp: Double,
+    sinDatos: Boolean,
+    onMontoBanco: (LocalDate) -> Unit,
+) {
+    val apagado = MaterialTheme.colorScheme.onSurfaceVariant
+    val estado = EstadosTarjeta.de(tarjeta, corte)
+    Column(horizontalAlignment = Alignment.End) {
+        when {
+            estado != null -> {
+                Text(dinero(if (estado.abonado > 0) estado.falta else estado.monto), fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (estado.abonado > 0) "falta de ${dinero(estado.monto)}" else "dice el banco",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = apagado,
+                )
+            }
+            sinDatos -> Text("Sin datos", style = MaterialTheme.typography.bodyMedium, color = apagado)
+            else -> {
+                Text("~${dinero(gastoApp)}", fontWeight = FontWeight.SemiBold)
+                Text("compras vistas", style = MaterialTheme.typography.bodySmall, color = apagado)
+            }
+        }
+        Text(
+            if (estado != null) "Cambiar" else "Poner monto del banco",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable { onMontoBanco(corte) }.padding(vertical = 4.dp),
+        )
+    }
 }
 
 @Composable
@@ -151,6 +224,7 @@ private fun TarjetaCard(
     t: TarjetaConfig,
     ciclo: Ciclo,
     hoy: LocalDate,
+    esHoy: Boolean,
     gastoActual: Double,
     gastoCerrado: Double,
     cerradoIncompleto: Boolean,
@@ -158,10 +232,13 @@ private fun TarjetaCard(
     actualIncompleto: Boolean,
     onAbrir: () -> Unit,
     onPagada: (Boolean) -> Unit,
+    onMontoBanco: (LocalDate) -> Unit,
 ) {
     val pagada = t.pagadoCorte == ciclo.ultimoCorte.toEpochDay()
     val diasParaPagar = Ciclos.diasEntre(hoy, ciclo.limitePago)
     val apagado = MaterialTheme.colorScheme.onSurfaceVariant
+    val cerrado = ciclo.periodoCerrado
+    val actual = ciclo.periodoActual
 
     val colorTarjeta = t.color?.let { Color(it) } ?: MaterialTheme.colorScheme.outline
     Card(
@@ -189,58 +266,103 @@ private fun TarjetaCard(
                 Text("Corte ${t.diaCorte} · Pago ${t.diaLimite}", style = MaterialTheme.typography.labelMedium, color = apagado)
             }
 
-            // Lo que ya cerró y toca pagar.
-            Text("Último corte (${corta(ciclo.ultimoCorte)})", style = MaterialTheme.typography.labelLarge)
+            // El periodo que ya cerró (hoy: el que toca pagar).
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(
-                    when {
-                        pagada -> "Pagada"
-                        diasParaPagar < 0 -> "Vencía el ${corta(ciclo.limitePago)}"
-                        else -> "Pagar antes del ${corta(ciclo.limitePago)} · ${cuandoFalta(diasParaPagar)}"
-                    },
-                    color = when {
-                        pagada -> Ingreso
-                        diasParaPagar < 0 -> apagado
-                        diasParaPagar <= t.avisarDiasAntes -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.onSurface
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                if (cerradoSinDatos) Text("Sin datos", style = MaterialTheme.typography.bodyMedium, color = apagado)
-                else Text("~${dinero(gastoCerrado)}", fontWeight = FontWeight.SemiBold)
+                Column(Modifier.weight(1f)) {
+                    Text(if (esHoy) "Último corte" else "Corte del ${corta(ciclo.ultimoCorte)}", style = MaterialTheme.typography.labelLarge)
+                    Text("${corta(cerrado.start)} – ${corta(cerrado.endInclusive)}", style = MaterialTheme.typography.bodySmall, color = apagado)
+                    Text(
+                        when {
+                            !esHoy -> "Se pagaba antes del ${corta(ciclo.limitePago)}"
+                            pagada -> "Pagada"
+                            diasParaPagar < 0 -> "Vencía el ${corta(ciclo.limitePago)}"
+                            else -> "Pagar antes del ${corta(ciclo.limitePago)} · ${cuandoFalta(diasParaPagar)}"
+                        },
+                        color = when {
+                            !esHoy -> apagado
+                            pagada -> Ingreso
+                            diasParaPagar < 0 -> apagado
+                            diasParaPagar <= t.avisarDiasAntes -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                MontoCorte(t.nombre, ciclo.ultimoCorte, gastoCerrado, cerradoSinDatos, onMontoBanco)
             }
             if (cerradoIncompleto && !cerradoSinDatos) {
                 Text("Monto incompleto: la app no tiene datos de todo ese periodo.", style = MaterialTheme.typography.bodySmall, color = apagado)
             }
-            if (diasParaPagar >= 0) {
+            if (esHoy && diasParaPagar >= 0) {
                 if (pagada) TextButton(onClick = { onPagada(false) }) { Text("Deshacer") }
                 else FilledTonalButton(onClick = { onPagada(true) }) { Text("Ya la pagué") }
             }
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
-            // Lo que llevas en el periodo abierto.
-            Text("Periodo actual", style = MaterialTheme.typography.labelLarge)
+            // El periodo siguiente (hoy: el que sigue abierto).
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        "Corta el ${corta(ciclo.proximoCorte)} · ${cuandoFalta(Ciclos.diasEntre(hoy, ciclo.proximoCorte))}",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        "Se paga antes del ${corta(ciclo.limiteProximo)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = apagado,
-                    )
+                    Text(if (esHoy) "Periodo actual" else "Corte del ${corta(ciclo.proximoCorte)}", style = MaterialTheme.typography.labelLarge)
+                    Text("${corta(actual.start)} – ${corta(actual.endInclusive)}", style = MaterialTheme.typography.bodySmall, color = apagado)
+                    if (esHoy) {
+                        Text("Corta ${cuandoFalta(Ciclos.diasEntre(hoy, ciclo.proximoCorte))}", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text("Se paga antes del ${corta(ciclo.limiteProximo)}", style = MaterialTheme.typography.bodySmall, color = apagado)
                 }
-                Text(dinero(gastoActual), fontWeight = FontWeight.SemiBold)
+                if (esHoy) Text(dinero(gastoActual), fontWeight = FontWeight.SemiBold)
+                else MontoCorte(t.nombre, ciclo.proximoCorte, gastoActual, sinDatos = actualIncompleto && gastoActual == 0.0, onMontoBanco)
             }
             if (actualIncompleto) {
                 Text("Incluye solo lo registrado desde que instalaste la app.", style = MaterialTheme.typography.bodySmall, color = apagado)
             }
         }
     }
+}
+
+/** Escribir lo que dice la app del banco para un corte: pago para no generar intereses y lo ya abonado. */
+@Composable
+private fun DialogoMontoBanco(tarjeta: String, corte: LocalDate, onCerrar: () -> Unit) {
+    val ctx = LocalContext.current
+    val previo = EstadosTarjeta.de(tarjeta, corte)
+    fun texto(v: Double?) = v?.takeIf { it > 0 }?.let { "%.2f".format(Locale.US, it) } ?: ""
+    var monto by remember { mutableStateOf(texto(previo?.monto)) }
+    var abonado by remember { mutableStateOf(texto(previo?.abonado)) }
+    fun numero(s: String) = s.replace(",", "").replace("$", "").trim().toDoubleOrNull()
+    val montoOk = numero(monto)?.takeIf { it >= 0 }
+    val abonoOk = if (abonado.isBlank()) 0.0 else numero(abonado)?.takeIf { it >= 0 }
+
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { Text("$tarjeta · corte del ${corta(corte)}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Cópialo de la app del banco. Este monto reemplaza al que calcula la app, que solo ve compras.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val numerico = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                OutlinedTextField(monto, { monto = it }, Modifier.fillMaxWidth(), label = { Text("Pago para no generar intereses") }, singleLine = true, keyboardOptions = numerico)
+                OutlinedTextField(abonado, { abonado = it }, Modifier.fillMaxWidth(), label = { Text("Ya abonaste (opcional)") }, singleLine = true, keyboardOptions = numerico)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = montoOk != null && abonoOk != null, onClick = {
+                EstadosTarjeta.guardar(ctx, tarjeta, corte, montoOk, abonoOk ?: 0.0)
+                onCerrar()
+            }) { Text("Guardar") }
+        },
+        dismissButton = {
+            Row {
+                if (previo != null) TextButton(onClick = {
+                    EstadosTarjeta.guardar(ctx, tarjeta, corte, null, 0.0)
+                    onCerrar()
+                }) { Text("Quitar", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onCerrar) { Text("Cancelar") }
+            }
+        },
+    )
 }
 
 /** Periodos de la tarjeta, del actual hacia atrás, mientras haya movimientos registrados. */

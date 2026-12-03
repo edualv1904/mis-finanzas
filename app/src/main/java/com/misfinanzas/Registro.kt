@@ -134,6 +134,19 @@ object Registro {
         val dao = db.dao()
         var cargados = 0
         db.withTransaction {
+            // {"tarjetas": [{"nombre": "Mercado Pago", "diaLimite": 4}]}: corregir fechas de una tarjeta.
+            val tarjetas = datos.optJSONArray("tarjetas")
+            if (tarjetas != null) {
+                val actuales = dao.tarjetasConfig().associateBy { it.nombre }
+                for (i in 0 until tarjetas.length()) {
+                    val c = tarjetas.getJSONObject(i)
+                    val t = actuales[c.getString("nombre")] ?: continue
+                    dao.guardarTarjeta(t.copy(
+                        diaCorte = c.optInt("diaCorte", t.diaCorte),
+                        diaLimite = c.optInt("diaLimite", t.diaLimite),
+                    ))
+                }
+            }
             val nuevos = datos.getJSONArray("nuevos")
             for (i in 0 until nuevos.length()) {
                 val n = nuevos.getJSONObject(i)
@@ -151,6 +164,29 @@ object Registro {
                     )
                 )
                 if (id != -1L) cargados++
+            }
+            // Compras a meses que solo están en el estado de cuenta (la compra original nunca llegó por
+            // notificación): {"compra": {campos de "nuevos" + "miParte" opcional}, "meses": 12, "primerMes": "2026-09"}.
+            val compraMeses = datos.optJSONArray("compraMeses")
+            for (i in 0 until (compraMeses?.length() ?: 0)) {
+                val m = compraMeses!!.getJSONObject(i)
+                val n = m.getJSONObject("compra")
+                val compra = Transaccion(
+                    monto = n.getDouble("monto"),
+                    moneda = n.getString("moneda"),
+                    comercio = n.getString("comercio"),
+                    tarjeta = n.getString("tarjeta"),
+                    fecha = n.getLong("fecha"),
+                    categoria = n.getString("categoria"),
+                    fuente = n.getString("fuente"),
+                    claveUnica = n.getString("clave"),
+                    tipo = Tipos.MSI,
+                    miParte = if (n.has("miParte")) n.getDouble("miParte") else null,
+                )
+                val id = dao.insertar(compra)
+                if (id == -1L) continue // ya se había cargado
+                pasarAMesesSinRefrescar(ctx, compra.copy(id = id), m.getInt("meses"), YearMonth.parse(m.getString("primerMes")))
+                cargados++
             }
             val recategorizar = datos.optJSONArray("recategorizar")
             for (i in 0 until (recategorizar?.length() ?: 0)) {
@@ -171,6 +207,15 @@ object Registro {
                 val m = aMeses!!.getJSONObject(i)
                 val compra = dao.porId(m.getLong("id")) ?: continue
                 pasarAMesesSinRefrescar(ctx, compra, m.getInt("meses"), YearMonth.parse(m.getString("primerMes")))
+            }
+            // {"borrar": [id, ...]}: movimientos que no existen en el banco (preautorizaciones, devoluciones
+            // de cargos que nunca entraron). Sus claves se recuerdan para que la notificación no los regrese.
+            val borrar = datos.optJSONArray("borrar")
+            for (i in 0 until (borrar?.length() ?: 0)) {
+                val t = dao.porId(borrar!!.getLong(i)) ?: continue
+                listOfNotNull(t.claveUnica, t.claveVinculada).forEach { dao.descartarClave(ClaveDescartada(it)) }
+                if (t.tipo == Tipos.MSI) dao.borrarMensualidades(Meses.prefijo(t.id))
+                dao.eliminar(t)
             }
         }
         archivo.delete()
@@ -235,10 +280,11 @@ object Registro {
     private suspend fun pasarAMesesSinRefrescar(ctx: Context, compra: Transaccion, meses: Int, primerMes: YearMonth) {
         require(meses >= 2 && compra.id != 0L)
         val dao = FinanzasDb.get(ctx).dao()
-        val diaLimite = dao.tarjetasConfig().firstOrNull { it.nombre == compra.tarjeta }?.diaLimite ?: 1
+        val config = dao.tarjetasConfig().firstOrNull { it.nombre == compra.tarjeta }
+        val diaLimite = config?.diaLimite ?: 1
         dao.borrarMensualidades(Meses.prefijo(compra.id))
         dao.actualizar(compra.copy(tipo = Tipos.MSI))
-        Meses.mensualidades(compra, meses, primerMes, diaLimite).forEach { dao.insertar(it) }
+        Meses.mensualidades(compra, meses, primerMes, config?.diaCorte ?: diaLimite, diaLimite).forEach { dao.insertar(it) }
     }
 
     /** Regresa la compra a un gasto normal y borra sus mensualidades. */

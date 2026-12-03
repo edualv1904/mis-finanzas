@@ -55,5 +55,15 @@ object Ciclos {
         )
     }
 
+    /**
+     * El ciclo de [atras] cortes antes del de hoy: 0 = el de [para], 1 = el periodo que hoy es
+     * "último corte" pasa a ser el actual, etc. Sirve para moverse entre meses en Tarjetas.
+     */
+    fun haceCortes(diaCorte: Int, diaLimite: Int, hoy: LocalDate, atras: Int): Ciclo {
+        var ciclo = para(diaCorte, diaLimite, hoy)
+        repeat(atras) { ciclo = para(diaCorte, diaLimite, ciclo.ultimoCorte) }
+        return ciclo
+    }
+
     fun diasEntre(desde: LocalDate, hasta: LocalDate) = ChronoUnit.DAYS.between(desde, hasta)
 }

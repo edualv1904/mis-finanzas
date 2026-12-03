@@ -26,17 +26,29 @@ class MesesTest {
     }
 
     @Test
-    fun fechasEnDiaLimite() {
-        val f = Meses.fechas(YearMonth.of(2027, 3), 3, diaLimite = 2, zona).map(::dia)
-        assertEquals(listOf(LocalDate.of(2027, 3, 2), LocalDate.of(2027, 4, 2), LocalDate.of(2027, 5, 2)), f)
+    fun fechasEnElCorteQueLasCobra() {
+        // Corta el 20 y se paga el 10: la de marzo la cobra el corte del 20 feb.
+        val f = Meses.fechas(YearMonth.of(2027, 3), 3, diaCorte = 20, diaLimite = 10, zona).map(::dia)
+        assertEquals(listOf(LocalDate.of(2027, 2, 20), LocalDate.of(2027, 3, 20), LocalDate.of(2027, 4, 20)), f)
+        // Corta el 5 y se paga el 25 del mismo mes.
+        val n = Meses.fechas(YearMonth.of(2026, 12), 2, diaCorte = 5, diaLimite = 25, zona).map(::dia)
+        assertEquals(listOf(LocalDate.of(2026, 12, 5), LocalDate.of(2027, 1, 5)), n)
         // Día 31 en meses cortos y cruce de año.
-        val g = Meses.fechas(YearMonth.of(2026, 12), 3, diaLimite = 31, zona).map(::dia)
-        assertEquals(listOf(LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 31), LocalDate.of(2027, 2, 28)), g)
+        val g = Meses.fechas(YearMonth.of(2027, 3), 2, diaCorte = 31, diaLimite = 20, zona).map(::dia)
+        assertEquals(listOf(LocalDate.of(2027, 2, 28), LocalDate.of(2027, 3, 31)), g)
+    }
+
+    @Test
+    fun mensualidadesQuePagaOtro() {
+        // La compra la paga otra persona: cada mensualidad suma en Tarjetas pero no en "Gastado".
+        val m = Meses.mensualidades(compra.copy(miParte = 0.0), 3, YearMonth.of(2027, 3), 20, 10, zona)
+        assertEquals(listOf(0.0, 0.0, 0.0), m.map { it.miParte })
+        assertEquals(listOf(null, null, null), Meses.mensualidades(compra, 3, YearMonth.of(2027, 3), 20, 10, zona).map { it.miParte })
     }
 
     @Test
     fun mensualidades() {
-        val m = Meses.mensualidades(compra, 3, YearMonth.of(2027, 3), 2, zona)
+        val m = Meses.mensualidades(compra, 3, YearMonth.of(2027, 3), 20, 10, zona)
         assertEquals(listOf("msi|1034|1", "msi|1034|2", "msi|1034|3"), m.map { it.claveUnica })
         assertEquals(listOf("1 de 3", "2 de 3", "3 de 3"), m.map { it.nota })
         m.forEach {
@@ -51,7 +63,7 @@ class MesesTest {
 
     @Test
     fun agrupar() {
-        val m = Meses.mensualidades(compra, 3, YearMonth.of(2027, 3), 2, zona)
+        val m = Meses.mensualidades(compra, 3, YearMonth.of(2027, 3), 20, 10, zona)
         val planes = Meses.agrupar(listOf(compra.copy(tipo = Tipos.MSI)) + m.mapIndexed { i, t -> t.copy(id = 2000L + i) })
         assertEquals(1, planes.size)
         assertEquals(2000.00, planes[0].total, 0.001)

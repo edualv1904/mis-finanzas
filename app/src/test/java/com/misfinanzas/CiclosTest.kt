@@ -60,4 +60,17 @@ class CiclosTest {
         assertEquals(d(2, 28, 2027), c.proximoCorte)
         assertEquals(d(2, 20, 2027), c.limitePago)
     }
+
+    @Test
+    fun haceCortesRetrocedeUnPeriodoPorPaso() {
+        val hoy = d(12, 2)
+        // Tarjeta que corta el 20 y se paga el 10: hoy el periodo abierto es 21 nov – 20 dic.
+        val ahora = Ciclos.haceCortes(20, 10, hoy, 0)
+        assertEquals(d(11, 21)..d(12, 20), ahora.periodoActual)
+        val antes = Ciclos.haceCortes(20, 10, hoy, 1)
+        assertEquals(d(10, 21)..d(11, 20), antes.periodoActual)
+        assertEquals(d(9, 21)..d(10, 20), antes.periodoCerrado)
+        assertEquals(d(12, 10), antes.limiteProximo)
+        assertEquals(d(8, 21)..d(9, 20), Ciclos.haceCortes(20, 10, hoy, 2).periodoCerrado)
+    }
 }

@@ -7,8 +7,8 @@ import java.time.ZoneId
 /**
  * Compras a meses sin intereses. La compra original se queda con tipo [Tipos.MSI] (no suma, pero
  * conserva sus claves para que ni la notificación ni el estado de cuenta la vuelvan a meter) y cada
- * mensualidad es un gasto normal con claveUnica "msi|<id de la compra>|<k>", fechado el día límite de
- * pago de la tarjeta en ese mes.
+ * mensualidad es un gasto normal con claveUnica "msi|<id de la compra>|<k>", fechado el día de corte en
+ * que el banco la cobra (el corte antes del día límite de pago de ese mes).
  */
 object Meses {
     const val FUENTE = "msi"
@@ -26,21 +26,34 @@ object Meses {
         return List(meses) { k -> (base + if (k < sobran) 1 else 0) / 100.0 }
     }
 
-    /** Mediodía del día límite de pago en cada mes (o el último día si el mes es más corto). */
-    fun fechas(primerMes: YearMonth, meses: Int, diaLimite: Int, zona: ZoneId = ZoneId.systemDefault()): List<Long> =
+    /**
+     * Mediodía del día de corte en que el banco cobra cada mensualidad: el corte justo antes del día límite
+     * de pago de [primerMes], [primerMes] + 1, etc. Así cada mensualidad cae en el periodo de la tarjeta
+     * que la incluye (y en Tarjetas suma a lo que vas a pagar ese mes).
+     */
+    fun fechas(primerMes: YearMonth, meses: Int, diaCorte: Int, diaLimite: Int, zona: ZoneId = ZoneId.systemDefault()): List<Long> =
         List(meses) { k ->
             val mes = primerMes.plusMonths(k.toLong())
-            mes.atDay(diaLimite.coerceIn(1, mes.lengthOfMonth())).atTime(12, 0).atZone(zona).toInstant().toEpochMilli()
+            val limite = mes.atDay(diaLimite.coerceIn(1, mes.lengthOfMonth()))
+            val corteMismoMes = mes.atDay(diaCorte.coerceIn(1, mes.lengthOfMonth()))
+            val corte = if (corteMismoMes < limite) corteMismoMes else {
+                val antes = mes.minusMonths(1)
+                antes.atDay(diaCorte.coerceIn(1, antes.lengthOfMonth()))
+            }
+            corte.atTime(12, 0).atZone(zona).toInstant().toEpochMilli()
         }
 
     fun mensualidades(
         compra: Transaccion,
         meses: Int,
         primerMes: YearMonth,
+        diaCorte: Int,
         diaLimite: Int,
         zona: ZoneId = ZoneId.systemDefault(),
     ): List<Transaccion> {
-        val fechas = fechas(primerMes, meses, diaLimite, zona)
+        val fechas = fechas(primerMes, meses, diaCorte, diaLimite, zona)
+        // Si de la compra solo te toca una parte (p. ej. 0: la paga otro), cada mensualidad lleva la misma proporción.
+        val proporcion = compra.miParte?.let { if (compra.monto > 0) it / compra.monto else 0.0 }
         return montos(compra.monto, meses).mapIndexed { k, monto ->
             Transaccion(
                 monto = monto,
@@ -53,6 +66,7 @@ object Meses {
                 claveUnica = prefijo(compra.id) + (k + 1),
                 nota = "${k + 1} de $meses",
                 tipo = Tipos.GASTO,
+                miParte = proporcion?.let { Math.round(monto * it * 100) / 100.0 },
             )
         }
     }
