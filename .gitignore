@@ -15,5 +15,15 @@ respaldos/
 *.db-shm
 *.pdf
 *.csv
-importar.json
+*.json
+!app/schemas/**/*.json
+*.txt
+*.xls
+*.xlsx
 *.png
+
+# Instaladores y llaves de firma
+*.apk
+*.aab
+*.jks
+*.keystore

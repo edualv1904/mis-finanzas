@@ -658,7 +658,7 @@ private val MIGRACION_5_6 = object : Migration(5, 6) {
     }
 }
 
-/** Tabla de tarjetas de crédito, con las fechas que tenías al crearla (13 nov 2026). */
+/** Tabla de tarjetas de crédito, con fechas de ejemplo: cámbialas en Tarjetas por las tuyas. */
 private val MIGRACION_6_7 = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL(
@@ -666,11 +666,11 @@ private val MIGRACION_6_7 = object : Migration(6, 7) {
                 "diaLimite INTEGER NOT NULL, avisarDiasAntes INTEGER NOT NULL, pagadoCorte INTEGER)"
         )
         listOf(
-            Triple(Tarjetas.BBVA_CREDITO, 12, 2),
-            Triple(Tarjetas.RAPPICARD, 15, 4),
-            Triple(Tarjetas.NU, 14, 26),
-            Triple(Tarjetas.MERCADO_PAGO, 21, 1),
-            Triple(Tarjetas.BANAMEX, 16, 6),
+            Triple(Tarjetas.BBVA_CREDITO, 1, 20),
+            Triple(Tarjetas.RAPPICARD, 1, 20),
+            Triple(Tarjetas.NU, 1, 20),
+            Triple(Tarjetas.MERCADO_PAGO, 1, 20),
+            Triple(Tarjetas.BANAMEX, 1, 20),
         ).forEach { (nombre, corte, limite) ->
             db.execSQL(
                 "INSERT OR IGNORE INTO tarjetas (nombre, diaCorte, diaLimite, avisarDiasAntes) VALUES (?, ?, ?, 3)",

@@ -8,9 +8,9 @@ propio, no tiene anuncios y no vende ni comparte datos con nadie.
 ## Qué datos usa
 
 - **Notificaciones de tus bancos y de Google Wallet**: la app las lee en el teléfono para registrar cada
-  compra (comercio, monto, tarjeta, fecha). Todo se guarda solo en una base de datos dentro del teléfono.
+  compra (comercio, monto, tarjeta, fecha). Se guarda en una base de datos dentro del teléfono.
 - **Ubicación** (opcional): al pagar en persona guarda dónde estabas, para mostrar tus gastos en un mapa.
-  Se guarda solo en el teléfono. Para dibujar el mapa y escribir la dirección se usan los servicios de
+  Se guarda en el teléfono. Para dibujar el mapa y escribir la dirección se usan los servicios de
   Google Maps del propio teléfono.
 - **Nombre de tu red WiFi** (opcional): solo para saber si estás en casa antes de hacer el respaldo.
 
@@ -21,6 +21,12 @@ en la carpeta "Respaldos Mis Finanzas". Usa el permiso `drive.file`: la app solo
 archivos que ella misma crea, no el resto de tu Drive. Los respaldos son privados de tu cuenta; nadie más
 tiene acceso. Puedes quitar el permiso cuando quieras en https://myaccount.google.com/permissions y borrar
 la carpeta de tu Drive.
+
+## Copia de seguridad de Android
+
+Si tu teléfono tiene activada la copia de seguridad de Google, Android puede incluir los datos de esta app en
+la copia de **tu propia cuenta**, como hace con otras apps. Se controla en los Ajustes del teléfono (Google →
+Copia de seguridad); la app no recibe ni ve esa copia.
 
 ## Lo que la app no hace
 
