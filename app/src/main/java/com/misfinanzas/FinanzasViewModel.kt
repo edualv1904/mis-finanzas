@@ -5,7 +5,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.misfinanzas.data.FinanzasDb
 import com.misfinanzas.data.NotificacionCruda
-import com.misfinanzas.data.Nota
 import com.misfinanzas.data.TarjetaConfig
 import com.misfinanzas.data.Transaccion
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,13 +56,6 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     fun etiquetar(n: NotificacionCruda, etiqueta: String?) = viewModelScope.launch { dao.etiquetarCruda(n.id, etiqueta) }
 
     fun borrarIgnoradas() = viewModelScope.launch { dao.borrarCrudasIgnoradas() }
-
-    val notas: StateFlow<List<Nota>> = dao.observarNotas()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    fun guardarNota(n: Nota) = viewModelScope.launch { dao.guardarNota(n) }
-
-    fun eliminarNota(n: Nota) = viewModelScope.launch { dao.eliminarNota(n) }
 
     val tarjetasConfig: StateFlow<List<TarjetaConfig>> = dao.observarTarjetasConfig()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

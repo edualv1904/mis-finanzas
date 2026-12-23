@@ -47,9 +47,9 @@ class PersonasTest {
         assertTrue(ana.activa)
         assertEquals(2, ana.historial().size)
 
-        val ale = ps.first { it.clave == "luis" }
-        assertEquals(40.0, ale.pagado(), 0.001)
-        assertEquals(0.0, ale.teDebe(2_000), 0.001)
+        val luis = ps.first { it.clave == "luis" }
+        assertEquals(40.0, luis.pagado(), 0.001)
+        assertEquals(0.0, luis.teDebe(2_000), 0.001)
     }
 
     @Test

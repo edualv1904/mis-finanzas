@@ -219,7 +219,7 @@ data class GrupoParte(
     val monto: Double,
 )
 
-/** Ideas que apuntas fuera de casa para platicarlas después. */
+/** Ya no se usa (se quitó la pantalla de Notas); la tabla se queda para no necesitar una migración. */
 @Entity(tableName = "notas")
 data class Nota(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -234,6 +234,16 @@ interface TransaccionDao {
 
     @Query("SELECT COALESCE(SUM(COALESCE(miParte, monto)), 0) FROM transacciones WHERE tipo = 'gasto' AND fecha >= :desde AND fecha < :hasta")
     suspend fun sumaGastos(desde: Long, hasta: Long): Double
+
+    @Query("SELECT * FROM transacciones WHERE tipo = 'gasto' AND fecha >= :desde AND fecha < :hasta")
+    suspend fun gastosRango(desde: Long, hasta: Long): List<Transaccion>
+
+    /** Gastos que quizá cambien de categoría con una regla nueva (no toca los que elegiste tú, ver categoria_comercio). */
+    @Query("SELECT * FROM transacciones WHERE tipo = 'gasto' AND categoria != :categoria AND comercio NOT IN (SELECT comercio FROM categoria_comercio)")
+    suspend fun gastosFueraDe(categoria: String): List<Transaccion>
+
+    @Query("UPDATE transacciones SET categoria = :categoria WHERE id IN (:ids)")
+    suspend fun cambiarCategoria(ids: List<Long>, categoria: String)
 
     /** Igual que [sumaGastos] pero se vuelve a emitir cada vez que cambian los movimientos. */
     @Query("SELECT COALESCE(SUM(COALESCE(miParte, monto)), 0) FROM transacciones WHERE tipo = 'gasto' AND fecha >= :desde AND fecha < :hasta")
@@ -340,15 +350,18 @@ interface TransaccionDao {
     @Query("SELECT * FROM notificaciones_crudas WHERE etiqueta IN ('gasto', 'ingreso', 'transferencia') ORDER BY fecha")
     suspend fun crudasEtiquetadas(): List<NotificacionCruda>
 
+    @Query("SELECT * FROM notificaciones_crudas")
+    suspend fun crudasTodas(): List<NotificacionCruda>
+
+    @Query("DELETE FROM notificaciones_crudas WHERE id IN (:ids)")
+    suspend fun borrarCrudas(ids: List<Long>)
+
     @Query("DELETE FROM notificaciones_crudas WHERE etiqueta = 'ignorar'")
     suspend fun borrarCrudasIgnoradas()
 
     /** Limpieza automática: las que marcaste "Ignorar" y llegaron antes de [antesDe]. */
     @Query("DELETE FROM notificaciones_crudas WHERE etiqueta = 'ignorar' AND fecha < :antesDe")
     suspend fun borrarIgnoradasViejas(antesDe: Long): Int
-
-    @Query("SELECT * FROM notas ORDER BY fecha DESC")
-    fun observarNotas(): Flow<List<Nota>>
 
     // ---------- Me deben ----------
 
@@ -530,12 +543,6 @@ interface TransaccionDao {
     /** Ingresos recientes: candidatos a ser el pago de alguien. */
     @Query("SELECT * FROM transacciones WHERE tipo = 'ingreso' AND fecha >= :desde ORDER BY fecha DESC")
     fun observarIngresosDesde(desde: Long): Flow<List<Transaccion>>
-
-    @Upsert
-    suspend fun guardarNota(n: Nota)
-
-    @Delete
-    suspend fun eliminarNota(n: Nota)
 
     @Query("SELECT * FROM tarjetas ORDER BY nombre")
     fun observarTarjetasConfig(): Flow<List<TarjetaConfig>>

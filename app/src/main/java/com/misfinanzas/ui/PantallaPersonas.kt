@@ -65,7 +65,8 @@ fun PantallaPersonas(
     onAbrirDeuda: (deudaId: Long) -> Unit,
     onAbrirGrupo: (grupoId: Long) -> Unit,
     onRenombrar: (Perfil, String) -> Unit,
-    botonMenu: @Composable () -> Unit,
+    /** Pestañas de Personas, bajo el título mientras no hay nada abierto. */
+    pestanas: @Composable () -> Unit,
 ) {
     val ahora = System.currentTimeMillis()
     val perfil = perfiles.firstOrNull { it.clave == abierta }
@@ -77,14 +78,17 @@ fun PantallaPersonas(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(perfil?.nombre ?: "Personas") },
-                navigationIcon = {
-                    if (perfil != null) IconButton(onClick = { onAbrir(null) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver")
-                    } else botonMenu()
-                },
-            )
+            Column {
+                TopAppBar(
+                    title = { Text(perfil?.nombre ?: "Personas") },
+                    navigationIcon = {
+                        if (perfil != null) IconButton(onClick = { onAbrir(null) }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver")
+                        }
+                    },
+                )
+                if (perfil == null) pestanas()
+            }
         },
     ) { padding ->
         LazyColumn(

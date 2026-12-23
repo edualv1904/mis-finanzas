@@ -19,6 +19,9 @@ private val fmtMes = DateTimeFormatter.ofPattern("MMMM yyyy", mx)
 fun dinero(monto: Double, mostrar: Boolean = !Ajustes.saldosOcultos): String =
     if (mostrar) moneda.format(monto) else OCULTO
 
+/** En Split las cantidades siempre se ven: se enseña a los demás aunque lo tuyo esté oculto. */
+fun dineroSplit(monto: Double): String = dinero(monto, mostrar = true)
+
 const val OCULTO = "$ ••••"
 
 fun diaDe(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()

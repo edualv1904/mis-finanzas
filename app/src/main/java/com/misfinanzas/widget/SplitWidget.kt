@@ -44,7 +44,6 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import com.misfinanzas.Ajustes
 import com.misfinanzas.Cobros
 import com.misfinanzas.Grupos
 import com.misfinanzas.Grupos.YO
@@ -54,7 +53,7 @@ import com.misfinanzas.data.FinanzasDb
 import com.misfinanzas.ui.DatosGrupos
 import com.misfinanzas.ui.Tinta
 import com.misfinanzas.ui.TintaSuave
-import com.misfinanzas.ui.dinero
+import com.misfinanzas.ui.dineroSplit
 import kotlinx.coroutines.flow.combine
 import kotlin.math.abs
 
@@ -67,7 +66,6 @@ class SplitWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(CHICO, GRANDE))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        Ajustes.cargar(context)
         val dao = FinanzasDb.get(context).dao()
         val widgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         // Respaldo por si el estado del widget aún no lo tiene (widgets puestos antes de esta versión).
@@ -132,7 +130,7 @@ class SplitWidget : GlanceAppWidget() {
                 Column(GlanceModifier.defaultWeight().clickable(abrirSplit)) {
                     Text(g.nombre, maxLines = 1, style = TextStyle(color = tinta, fontSize = 13.sp, fontWeight = FontWeight.Bold))
                     Text(
-                        if (abs(mio) > 0.005) "${etiqueta.lowercase().replaceFirstChar { it.uppercase() }} ${dinero(abs(mio))}" else "Estás a mano",
+                        if (abs(mio) > 0.005) "${etiqueta.lowercase().replaceFirstChar { it.uppercase() }} ${dineroSplit(abs(mio))}" else "Estás a mano",
                         maxLines = 1, style = TextStyle(color = tinta, fontSize = 19.sp, fontWeight = FontWeight.Bold),
                     )
                 }
@@ -158,7 +156,7 @@ class SplitWidget : GlanceAppWidget() {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Column(GlanceModifier.defaultWeight().clickable(abrirSplit)) {
                     Text(etiqueta, style = TextStyle(color = suave, fontSize = 11.sp, fontWeight = FontWeight.Medium))
-                    Text(dinero(abs(mio)), style = TextStyle(color = tinta, fontSize = 28.sp, fontWeight = FontWeight.Bold))
+                    Text(dineroSplit(abs(mio)), style = TextStyle(color = tinta, fontSize = 28.sp, fontWeight = FontWeight.Bold))
                 }
                 Row(
                     GlanceModifier.height(44.dp).cornerRadius(22.dp).background(Tinta).padding(horizontal = 16.dp).clickable(agregar),
@@ -169,7 +167,7 @@ class SplitWidget : GlanceAppWidget() {
                     Text("Gasto", style = TextStyle(color = ColorProvider(Color.White), fontSize = 15.sp, fontWeight = FontWeight.Medium))
                 }
             }
-            Text("Gastaron ${dinero(total)} · tu parte ${dinero(miParte)}", maxLines = 1, style = TextStyle(color = suave, fontSize = 12.sp))
+            Text("Gastaron ${dineroSplit(total)} · tu parte ${dineroSplit(miParte)}", maxLines = 1, style = TextStyle(color = suave, fontSize = 12.sp))
             val transf = datos.transferencias(g.id)
             // Glance dibuja máximo 10 hijos por columna: "Para quedar a mano" va en su propio bloque.
             if (transf.isNotEmpty()) Column(GlanceModifier.fillMaxWidth()) {
@@ -183,7 +181,7 @@ class SplitWidget : GlanceAppWidget() {
                     val estilo = TextStyle(color = tinta, fontSize = 13.sp, fontWeight = if (tuyo) FontWeight.Bold else FontWeight.Normal)
                     Row(GlanceModifier.fillMaxWidth().padding(top = 4.dp).clickable(abrirSplit)) {
                         Text("${quien(t.de)} → ${quien(t.a)}", GlanceModifier.defaultWeight(), maxLines = 1, style = estilo)
-                        Text(dinero(t.monto), style = estilo)
+                        Text(dineroSplit(t.monto), style = estilo)
                     }
                 }
                 if (transf.size > 4) Text("y ${transf.size - 4} más", style = TextStyle(color = suave, fontSize = 12.sp))

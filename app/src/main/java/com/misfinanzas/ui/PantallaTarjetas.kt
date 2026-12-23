@@ -90,7 +90,7 @@ private fun List<Transaccion>.gastoEn(tarjeta: String, dias: ClosedRange<LocalDa
 /** Fechas de corte y pago de cada tarjeta de crédito, con lo gastado en cada periodo. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PantallaTarjetas(vm: FinanzasViewModel, botonMenu: @Composable () -> Unit) {
+fun PantallaTarjetas(vm: FinanzasViewModel) {
     val ctx = LocalContext.current
     val tarjetas by vm.tarjetasConfig.collectAsStateWithLifecycle()
     val movimientos by vm.recientes.collectAsStateWithLifecycle()
@@ -112,7 +112,7 @@ fun PantallaTarjetas(vm: FinanzasViewModel, botonMenu: @Composable () -> Unit) {
     if (enDetalle != null) {
         DetalleTarjeta(enDetalle, movimientos, planes.filter { it.tarjeta == enDetalle.nombre }, primerDia, hoy, onEditar = { editando = enDetalle }, onVolver = { detalle = null })
     } else Scaffold(
-        topBar = { TopAppBar(title = { Text("Tarjetas") }, navigationIcon = botonMenu) },
+        topBar = { TopAppBar(title = { Text("Tarjetas") }) },
         floatingActionButton = {
             FloatingActionButton(onClick = { editando = TarjetaConfig(nombre = "", diaCorte = 1, diaLimite = 20) }) {
                 Icon(Icons.Default.Add, "Agregar tarjeta")
@@ -240,7 +240,7 @@ private fun TarjetaCard(
     val cerrado = ciclo.periodoCerrado
     val actual = ciclo.periodoActual
 
-    val colorTarjeta = t.color?.let { Color(it) } ?: MaterialTheme.colorScheme.outline
+    val colorTarjeta = t.color?.let { Color(it).legible() } ?: MaterialTheme.colorScheme.outline
     Card(
         Modifier.fillMaxWidth().clickable(onClick = onAbrir),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -251,7 +251,7 @@ private fun TarjetaCard(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LogoTarjeta(t.nombre, tamano = 36.dp) {
                         // Recuadro relleno con el color de la tarjeta; el icono va en blanco o en tinta según contraste.
-                        val relleno = t.color?.let { Color(it) } ?: Tinta
+                        val relleno = t.color?.let { Color(it) } ?: MaterialTheme.colorScheme.onSurface
                         Box(Modifier.size(36.dp).background(relleno, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                             Icon(
                                 painterResource(R.drawable.ic_credit_card),
@@ -342,9 +342,8 @@ private fun DialogoMontoBanco(tarjeta: String, corte: LocalDate, onCerrar: () ->
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                val numerico = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                OutlinedTextField(monto, { monto = it }, Modifier.fillMaxWidth(), label = { Text("Pago para no generar intereses") }, singleLine = true, keyboardOptions = numerico)
-                OutlinedTextField(abonado, { abonado = it }, Modifier.fillMaxWidth(), label = { Text("Ya abonaste (opcional)") }, singleLine = true, keyboardOptions = numerico)
+                CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth(), etiqueta = "Pago para no generar intereses")
+                CampoMonto(abonado, { abonado = it }, Modifier.fillMaxWidth(), etiqueta = "Ya abonaste (opcional)")
             }
         },
         confirmButton = {

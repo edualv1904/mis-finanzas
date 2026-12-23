@@ -21,11 +21,30 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
+/** Qué dice el aviso de pago de una tarjeta. Sin Android, para poder probarlo. */
+object AvisoPago {
+    /**
+     * Manda el monto del banco menos lo abonado; sin él, lo [registrado] por la app, aclarando que
+     * puede faltar algo (mensualidades, intereses, saldo anterior). Null = ya no falta nada: no avisar.
+     */
+    fun texto(cuando: String, estado: EstadosTarjeta.Estado?, registrado: Double): String? = when {
+        estado == null ->
+            "Vence $cuando · registrado ~${dinero(registrado, mostrar = true)} (solo lo que vio la app, revisa tu banco)"
+        // Menos de medio centavo es redondeo, no deuda.
+        estado.falta < 0.005 -> null
+        estado.abonado > 0 ->
+            "Vence $cuando · faltan ${dinero(estado.falta, mostrar = true)} de ${dinero(estado.monto, mostrar = true)}"
+        else -> "Vence $cuando · ${dinero(estado.monto, mostrar = true)} según tu banco"
+    }
+}
+
 /** Revisa una vez al día si alguna tarjeta está por llegar a su fecha límite de pago. */
 class RecordatorioPagoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
     override suspend fun doWork(): Result {
         val dao = FinanzasDb.get(applicationContext).dao()
+        // El worker puede correr sin que se haya abierto Tarjetas, que es quien normalmente los carga.
+        EstadosTarjeta.cargar(applicationContext)
         val hoy = LocalDate.now()
         val zona = ZoneId.systemDefault()
         fun ms(d: LocalDate) = d.atStartOfDay(zona).toInstant().toEpochMilli()
@@ -37,13 +56,14 @@ class RecordatorioPagoWorker(ctx: Context, params: WorkerParameters) : Coroutine
             val dias = Ciclos.diasEntre(hoy, ciclo.limitePago)
             if (dias != t.avisarDiasAntes.toLong() && dias != 0L) continue
 
-            val monto = dao.sumaGastosTarjeta(
+            val registrado = dao.sumaGastosTarjeta(
                 t.nombre,
                 ms(ciclo.periodoCerrado.start),
                 ms(ciclo.periodoCerrado.endInclusive.plusDays(1)),
             )
             val cuando = if (dias == 0L) "hoy" else "en $dias días (${ciclo.limitePago.dayOfMonth})"
-            notificar(t.nombre.hashCode(), "Paga tu ${t.nombre}", "Vence $cuando · registrado ~${dinero(monto, mostrar = true)}")
+            val texto = AvisoPago.texto(cuando, EstadosTarjeta.de(t.nombre, ciclo.ultimoCorte), registrado) ?: continue
+            notificar(t.nombre.hashCode(), "Paga tu ${t.nombre}", texto)
         }
         return Result.success()
     }
@@ -61,6 +81,7 @@ class RecordatorioPagoWorker(ctx: Context, params: WorkerParameters) : Coroutine
             .setSmallIcon(R.drawable.ic_notificacion)
             .setContentTitle(titulo)
             .setContentText(texto)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(texto))
             .setContentIntent(abrir)
             .setAutoCancel(true)
             .build()

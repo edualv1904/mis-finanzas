@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 class CapturaRapidaActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ajustes.cargar(applicationContext)
         val inicial = nuevaTransaccion(intent.getStringExtra(EXTRA_CATEGORIA) ?: "Otros")
         val dao = FinanzasDb.get(this).dao()
 

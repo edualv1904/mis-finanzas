@@ -43,13 +43,14 @@ fun DialogoElegirEnMapa(inicial: LatLng?, onElegir: (LatLng) -> Unit, onCerrar: 
                     GoogleMap(
                         modifier = Modifier.fillMaxSize(),
                         cameraPositionState = camara,
+                        mapColorScheme = colorMapa(),
                         uiSettings = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false),
                     )
                     // La punta del pin marca el centro del mapa.
                     Icon(
                         painterResource(R.drawable.ic_location_on), contentDescription = null,
                         Modifier.align(Alignment.Center).size(44.dp).offset(y = (-20).dp),
-                        tint = Tinta,
+                        tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 Column(Modifier.padding(16.dp)) {

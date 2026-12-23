@@ -11,38 +11,38 @@ class CiclosTest {
 
     @Test
     fun yaCorto() {
-        val c = Ciclos.para(diaCorte = 12, diaLimite = 2, hoy)
-        assertEquals(d(10, 12), c.corteAnterior)
-        assertEquals(d(11, 12), c.ultimoCorte)
-        assertEquals(d(12, 2), c.limitePago)
-        assertEquals(d(12, 12), c.proximoCorte)
-        assertEquals(d(1, 2, 2027), c.limiteProximo)
-        assertEquals(d(10, 13)..d(11, 12), c.periodoCerrado)
+        val c = Ciclos.para(diaCorte = 10, diaLimite = 1, hoy)
+        assertEquals(d(10, 10), c.corteAnterior)
+        assertEquals(d(11, 10), c.ultimoCorte)
+        assertEquals(d(12, 1), c.limitePago)
+        assertEquals(d(12, 10), c.proximoCorte)
+        assertEquals(d(1, 1, 2027), c.limiteProximo)
+        assertEquals(d(10, 11)..d(11, 10), c.periodoCerrado)
     }
 
     @Test
     fun limiteEnElMismoMes() {
-        val c = Ciclos.para(diaCorte = 14, diaLimite = 26, hoy)
-        assertEquals(d(10, 14), c.ultimoCorte)
-        assertEquals(d(10, 26), c.limitePago)
-        assertEquals(d(11, 14), c.proximoCorte)
-        assertEquals(d(11, 26), c.limiteProximo)
-        assertEquals(d(10, 15)..d(11, 14), c.periodoActual)
+        val c = Ciclos.para(diaCorte = 18, diaLimite = 28, hoy)
+        assertEquals(d(10, 18), c.ultimoCorte)
+        assertEquals(d(10, 28), c.limitePago)
+        assertEquals(d(11, 18), c.proximoCorte)
+        assertEquals(d(11, 28), c.limiteProximo)
+        assertEquals(d(10, 19)..d(11, 18), c.periodoActual)
     }
 
     @Test
     fun variasTarjetas() {
-        Ciclos.para(15, 4, hoy).let {
-            assertEquals(d(11, 15), it.proximoCorte)
-            assertEquals(d(12, 4), it.limiteProximo)
+        Ciclos.para(20, 10, hoy).let {
+            assertEquals(d(11, 20), it.proximoCorte)
+            assertEquals(d(12, 10), it.limiteProximo)
         }
-        Ciclos.para(21, 1, hoy).let {
-            assertEquals(d(11, 21), it.proximoCorte)
-            assertEquals(d(12, 1), it.limiteProximo)
+        Ciclos.para(25, 5, hoy).let {
+            assertEquals(d(11, 25), it.proximoCorte)
+            assertEquals(d(12, 5), it.limiteProximo)
         }
-        Ciclos.para(16, 6, hoy).let {
-            assertEquals(d(11, 16), it.proximoCorte)
-            assertEquals(d(12, 6), it.limiteProximo)
+        Ciclos.para(19, 9, hoy).let {
+            assertEquals(d(11, 19), it.proximoCorte)
+            assertEquals(d(12, 9), it.limiteProximo)
         }
     }
 

@@ -3,24 +3,34 @@ package com.misfinanzas
 object Categorias {
     const val INTERESES = "Intereses y comisiones"
 
+    /** Compras dentro de apps, juegos y transmisiones en vivo: la que tiene tope mensual (ver [Topes]). */
+    const val APPS = "Apps y juegos"
+
     val todas = listOf(
-        "Comida", "Súper", "Transporte", "Gasolina", "Entretenimiento", "Compras", "Salud", "Servicios",
+        "Comida", "Súper", "Transporte", "Gasolina", "Entretenimiento", APPS, "Compras", "Salud", "Servicios",
         // Solo la usan los movimientos cargados de estados de cuenta (intereses, IVA y comisiones).
         INTERESES, "Otros",
     )
 
-    // Agrega aquí los comercios que uses seguido (en MAYÚSCULAS, separados por |).
     // El orden importa: "OXXO GAS" va a Gasolina antes que OXXO a Súper, y "CHOPO ... HEB" a Salud antes que HEB a Súper.
+    // Agrega aquí los comercios que uses seguido (en MAYÚSCULAS, separados por |).
+    // Apps y juegos va primero: "GOOGLE SUPERCE" no debe caer en Súper ni Google One (Servicios) aquí.
     private val reglas = listOf(
+        "Apps y juegos" to Regex("""SUPERCELL|GOOGLE ?SUPERCE|ROBLOX|TIKTOK(?! ?SHOP)|STEAM|PLAYSTATION|XBOX|NINTENDO|GOOGLE PLAY|GOOGLE ?GOOGLE(?!ONE)|^GOOGLE$"""),
         "Gasolina" to Regex("""GAS\b|GASOL\b|GASOLIN|PEMEX|SHELL|\bBP\b|MOBIL|G500|ARCO"""),
         "Comida" to Regex("""RAPPI|UBER ?EATS|TIM HORTONS|^TH |LITTLE CAES|HELADOS|POSTRERIA|DAIRY QUEEN|MARISCOS|RAMEN|SUSHI|TACO|TAQUER|REST|CAFE|COFFEE|CAFFENIO|STARBUCKS|PIZZ|CARLS|CARL'S|FAST FOOD|ENSALAD|CAKE|PASTEL|PANADER|VENDING|BURGER|POLLO|WINGS|KFC|MCDONALD|DOMINO|LITTLE CAESAR|TORTAS|COCINA|BAR\b|DELI"""),
         "Salud" to Regex("""CHOPO|FARMACIA|\bFARM\b|\bF AHORRO|SIMILARES|BENAVIDES|DEL AHORRO|SAN PABLO|HOSPITAL|DOCTOR|LABORATORIO"""),
-        "Súper" to Regex("""ABARROTES|CARNES|OXXO|7.ELEVEN|WALMART|WAL-MART|SORIANA|CHEDRAUI|COSTCO|SAMS|SAM'S|\bHEB\b|H-E-B|LA COMER|BODEGA|SUPER(?!CE)|CITY MARKET|FRESKO|ALSUPER|CIRCLE K|EXTRA"""),
+        "Súper" to Regex("""ABARROTES|CARNES|OXXO|7.ELEVEN|WALMART|WAL-MART|SORIANA|CHEDRAUI|COSTCO|SAMS|SAM'S|\bHEB\b|H-E-B|LA COMER|BODEGA|SUPER(?!CE\b|CELL)|CITY MARKET|FRESKO|ALSUPER|CIRCLE K|EXTRA"""),
         "Transporte" to Regex("""UBR|AUTOPISTA|UBER|DIDI|CABIFY|METRO|ESTACIONAMIENTO|PARKING|CASETA|IAVE|TAG"""),
-        "Entretenimiento" to Regex("""SUPERCELL|CRUNCHYROLL|TIKTOK|CINE|CINEPOLIS|CINEMEX|SPOTIFY|NETFLIX|DISNEY|HBO|MAX\b|YOUTUBE|STEAM|PLAYSTATION|XBOX|TICKETMASTER"""),
+        "Entretenimiento" to Regex("""CRUNCHYROLL|CINE|CINEPOLIS|CINEMEX|SPOTIFY|NETFLIX|DISNEY|HBO|MAX\b|YOUTUBE|TICKETMASTER"""),
         "Servicios" to Regex("""PAGO DE SERVICIOS|TELCEL|RADIOMOVIL|DIPSA|AT&T|IZZI|TOTALPLAY|TELMEX|MEGACABLE|CFE|AGUA|GOOGLEONE|GOOGLE ONE|ICLOUD|APPLE\.COM"""),
         "Compras" to Regex("""FERRE|MINISO|LIVERPOOL|PALACIO|AMAZON|MERCADO ?LIBRE|SEARS|COPPEL|ZARA|H&M|NIKE|ADIDAS|SUBURBIA|HOME DEPOT"""),
     )
+
+    /** Pedidos a domicilio (siguen en "Comida"); los cuenta el tope de [Topes.DOMICILIO]. */
+    private val domicilio = Regex("""RAPPI|UBER ?EATS|DIDI ?FOOD""")
+
+    fun esDomicilio(comercio: String) = domicilio.containsMatchIn(comercio.uppercase())
 
     fun adivinar(comercio: String): String {
         val c = comercio.uppercase()

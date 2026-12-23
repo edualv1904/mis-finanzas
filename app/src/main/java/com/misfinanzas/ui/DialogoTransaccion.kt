@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -25,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.misfinanzas.Categorias
 import com.misfinanzas.Tipos
@@ -133,11 +131,7 @@ fun DialogoTransaccion(
                     listOf(Tipos.GASTO to "Gasto", Tipos.INGRESO to "Ingreso", Tipos.TRANSFERENCIA to "Transferencia")
                         .forEach { (valor, texto) -> FilterChip(tipo == valor, { tipo = valor }, label = { Text(texto) }) }
                 }
-                OutlinedTextField(
-                    monto, { monto = it }, Modifier.fillMaxWidth().focusRequester(focoMonto),
-                    label = { Text("Monto") }, prefix = { Text("$") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
+                CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth().focusRequester(focoMonto), etiqueta = "Monto")
                 OutlinedTextField(comercio, { comercio = it }, Modifier.fillMaxWidth(), label = { Text("Concepto / comercio") }, singleLine = true)
                 OutlinedTextField(tarjeta, { tarjeta = it }, Modifier.fillMaxWidth(), label = { Text("Tarjeta / método") }, singleLine = true)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

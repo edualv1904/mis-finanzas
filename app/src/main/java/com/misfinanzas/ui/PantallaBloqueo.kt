@@ -27,7 +27,7 @@ fun PantallaBloqueo(onDesbloquear: () -> Unit) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(painterResource(R.drawable.ic_lock), contentDescription = null, Modifier.size(40.dp), tint = TintaSuave)
+            Icon(painterResource(R.drawable.ic_lock), contentDescription = null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(16.dp))
             Text("Mis Finanzas", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(24.dp))

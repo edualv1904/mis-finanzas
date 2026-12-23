@@ -22,7 +22,8 @@ Responder en español. Toda la documentación del proyecto está en README.md.
 - Tipos: `gasto`, `ingreso`, `transferencia`. Solo `gasto` suma en "Gastado este mes".
 - Duplicados: Wallet reescribe la misma notificación → llave = solo `sbn.key`. Bancos → fuente + título +
   texto. Wallet + banco por el mismo pago (mismo monto, ±10 min, mismo banco) se fusionan.
-- App siempre blanca, sin emojis, iconos Material outlined como vector drawables en `res/drawable`.
+- Fondo blanco, o modo oscuro si se activa en Más (no sigue al teléfono; los widgets siempre blancos). En
+  pantallas usar los colores de `MaterialTheme`; los fijos, con `.legible()`. Sin emojis, iconos Material outlined como vector drawables en `res/drawable`.
   El color solo significa algo: verde = ingreso, rojo = alerta. Logo de cada banco = icono de su app
   instalada.
 - `importar_estados.py` lee las reglas de categoría directo de `Categorias.kt`.

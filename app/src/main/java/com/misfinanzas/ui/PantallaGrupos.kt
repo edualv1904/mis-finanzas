@@ -48,7 +48,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -79,9 +78,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.misfinanzas.Ajustes
 import com.misfinanzas.Grupos
 import com.misfinanzas.Grupos.YO
 import com.misfinanzas.Personas
@@ -143,7 +142,8 @@ fun PantallaGrupos(
     onBorrar: (Grupo) -> Unit,
     onGuardarGasto: (GrupoGasto, Map<String, Double>, List<File>?) -> Unit,
     onBorrarGasto: (GrupoGasto) -> Unit,
-    botonMenu: @Composable () -> Unit,
+    /** Pestañas de Personas, bajo el título mientras no hay nada abierto. */
+    pestanas: @Composable () -> Unit,
     /** Cambia cada vez que se guardan o borran fotos de tickets. */
     versionTickets: Int = 0,
 ) {
@@ -163,14 +163,17 @@ fun PantallaGrupos(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(grupo?.nombre ?: "Split", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    if (grupo != null) IconButton(onClick = { onAbrir(null) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver")
-                    } else botonMenu()
-                },
-            )
+            Column {
+                TopAppBar(
+                    title = { Text(grupo?.nombre ?: "Personas", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = {
+                        if (grupo != null) IconButton(onClick = { onAbrir(null) }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver")
+                        }
+                    },
+                )
+                if (grupo == null) pestanas()
+            }
         },
         floatingActionButton = {
             FloatingActionButton(onClick = { if (grupo != null) gastoNuevo = true else nuevo = true }) {
@@ -205,7 +208,7 @@ fun PantallaGrupos(
                 items(terminados, key = { "t${it.id}" }) { g ->
                     Row(Modifier.fillMaxWidth().clickable { onAbrir(g.id) }.padding(vertical = 6.dp)) {
                         Text(g.nombre, Modifier.weight(1f))
-                        Text("Tu gasto ${dinero(Grupos.miGasto(datos.gastosDe[g.id].orEmpty(), datos.partesDelGrupo(g.id)))}", color = apagado)
+                        Text("Tu gasto ${dineroSplit(Grupos.miGasto(datos.gastosDe[g.id].orEmpty(), datos.partesDelGrupo(g.id)))}", color = apagado)
                     }
                 }
             } else {
@@ -225,9 +228,9 @@ fun PantallaGrupos(
                             },
                             style = MaterialTheme.typography.labelMedium, color = apagado,
                         )
-                        Text(dinero(abs(mio)), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                        Text(dineroSplit(abs(mio)), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                         Text(
-                            "Gastaron ${dinero(total)} entre todos · tu parte ${dinero(Grupos.miGasto(gastos, datos.partesDelGrupo(g.id)))}",
+                            "Gastaron ${dineroSplit(total)} entre todos · tu parte ${dineroSplit(Grupos.miGasto(gastos, datos.partesDelGrupo(g.id)))}",
                             style = MaterialTheme.typography.bodySmall, color = apagado,
                         )
                         Text(
@@ -257,7 +260,7 @@ fun PantallaGrupos(
                                     },
                                     style = MaterialTheme.typography.titleMedium,
                                 )
-                                Text(dinero(t.monto), fontWeight = FontWeight.Bold)
+                                Text(dineroSplit(t.monto), fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(onClick = { pagando = t }) { Text(if (t.de == YO) "Ya le pagué" else "Ya pagó") }
                         }
@@ -288,10 +291,10 @@ fun PantallaGrupos(
                             }
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text(dinero(x.monto), fontWeight = if (x.tipo == Grupos.GASTO) FontWeight.SemiBold else FontWeight.Normal,
+                            Text(dineroSplit(x.monto), fontWeight = if (x.tipo == Grupos.GASTO) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (x.tipo == Grupos.PAGO) apagado else MaterialTheme.colorScheme.onSurface)
                             if (x.tipo == Grupos.GASTO) Text(
-                                if (miParte > 0) "tu parte ${dinero(miParte)}" else "no te toca",
+                                if (miParte > 0) "tu parte ${dineroSplit(miParte)}" else "no te toca",
                                 style = MaterialTheme.typography.bodySmall, color = apagado,
                             )
                         }
@@ -362,12 +365,12 @@ private fun TarjetaGrupo(g: Grupo, datos: DatosGrupos, onClick: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = apagado, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${gastos.count { it.tipo == Grupos.GASTO }} gastos · tu parte ${dinero(Grupos.miGasto(gastos, datos.partesDelGrupo(g.id)))}",
+                    "${gastos.count { it.tipo == Grupos.GASTO }} gastos · tu parte ${dineroSplit(Grupos.miGasto(gastos, datos.partesDelGrupo(g.id)))}",
                     style = MaterialTheme.typography.bodySmall, color = apagado,
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(if (abs(mio) > 0.005) dinero(abs(mio)) else "—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(if (abs(mio) > 0.005) dineroSplit(abs(mio)) else "—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
                     when {
                         mio > 0.005 -> "te deben"
@@ -451,7 +454,7 @@ fun DialogoGastoGrupo(
         AlertDialog(
             onDismissRequest = onCerrar,
             title = { Text("Agregar a un split") },
-            text = { Text("Primero crea un split en Menú → Split (por ejemplo, el viaje o la cena).") },
+            text = { Text("Primero crea un split en Personas → Split (por ejemplo, el viaje o la cena).") },
             confirmButton = { TextButton(onClick = onCerrar) { Text("Entendido") } },
         )
         return
@@ -478,7 +481,6 @@ fun DialogoGastoGrupo(
     val desdeTarjeta = transaccion != null || inicial?.transaccionId != null
     val fotos = remember { mutableStateListOf<File>().apply { inicial?.let { addAll(Tickets.de(ctx, it.grupoId, it.id)) } } }
     var fotosCambiaron by remember { mutableStateOf(false) }
-    val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 
     AlertDialog(
         onDismissRequest = onCerrar,
@@ -492,10 +494,9 @@ fun DialogoGastoGrupo(
                     }
                 }
                 OutlinedTextField(concepto, { concepto = it }, Modifier.fillMaxWidth(), label = { Text("Qué fue") }, singleLine = true)
-                OutlinedTextField(
-                    monto, { monto = it }, Modifier.fillMaxWidth(), label = { Text("Cuánto") }, prefix = { Text("$") },
-                    keyboardOptions = decimal, singleLine = true, enabled = !desdeTarjeta,
-                    supportingText = { if (desdeTarjeta) Text("Lo pagaste con tu tarjeta") },
+                CampoMonto(
+                    monto, { monto = it }, Modifier.fillMaxWidth(), etiqueta = "Cuánto", habilitado = !desdeTarjeta,
+                    ayuda = if (desdeTarjeta) "Lo pagaste con tu tarjeta" else null,
                 )
                 if (!desdeTarjeta) {
                     Text("¿Quién pagó?", style = MaterialTheme.typography.labelLarge)
@@ -520,21 +521,19 @@ fun DialogoGastoGrupo(
                         Checkbox(p in entre, { if (it) entre += p else entre.remove(p) })
                         Text(quien(p), Modifier.weight(1f))
                         if (p in entre) {
-                            if (porCantidades) OutlinedTextField(
-                                cantidades[p] ?: "", { cantidades[p] = it }, Modifier.width(120.dp),
-                                prefix = { Text("$") }, keyboardOptions = decimal, singleLine = true,
-                            ) else partes?.get(p)?.let { Text(dinero(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            if (porCantidades) CampoMonto(cantidades[p] ?: "", { cantidades[p] = it }, Modifier.width(136.dp))
+                            else partes?.get(p)?.let { Text(dineroSplit(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
                 }
                 if (porCantidades && total != null && partes == null && entre.isNotEmpty()) {
                     val suma = entre.sumOf { leer(cantidades[it] ?: "") ?: 0.0 }
                     Text(
-                        "Las partes suman ${dinero(suma)}; deben sumar ${dinero(total)} (faltan ${dinero(total - suma)}).",
+                        "Las partes suman ${dineroSplit(suma)}; deben sumar ${dineroSplit(total)} (faltan ${dineroSplit(total - suma)}).",
                         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                partes?.let { Text("Te toca ${dinero(it[YO] ?: 0.0)}", fontWeight = FontWeight.SemiBold) }
+                partes?.let { Text("Te toca ${dineroSplit(it[YO] ?: 0.0)}", fontWeight = FontWeight.SemiBold) }
                 SeccionTickets(fotos) { fotosCambiaron = true }
                 if (onBorrar != null) TextButton(onClick = onBorrar, contentPadding = PaddingValues(0.dp)) {
                     Text("Borrar este gasto", color = MaterialTheme.colorScheme.error)
@@ -644,8 +643,8 @@ private fun Miniatura(f: File, lado: androidx.compose.ui.unit.Dp, onClick: () ->
 }
 
 /** Tonos de la gráfica "Cada quien": validados (contraste ≥ 3:1, distinguibles con daltonismo). */
-private val BarraGasto = Color(0xFF111418)
-private val BarraPago = Color(0xFF8A919E)
+private val BarraGasto get() = if (Ajustes.modoOscuro) Color(0xFFECEEF1) else Color(0xFF111418)
+private val BarraPago get() = if (Ajustes.modoOscuro) Color(0xFF6B7380) else Color(0xFF8A919E)
 
 /** Lo de una persona en un split: su parte de los gastos, lo que pagó y cómo queda. */
 private data class Cuenta(val persona: String, val gasto: Double, val pago: Double, val saldo: Double)
@@ -684,15 +683,15 @@ private fun GraficaCadaQuien(lista: List<Cuenta>, onPersona: (String) -> Unit) {
                     val tu = c.persona == YO
                     Text(
                         when {
-                            c.saldo > 0.005 -> (if (tu) "te deben " else "le deben ") + dinero(c.saldo)
-                            c.saldo < -0.005 -> (if (tu) "debes " else "debe ") + dinero(-c.saldo)
+                            c.saldo > 0.005 -> (if (tu) "te deben " else "le deben ") + dineroSplit(c.saldo)
+                            c.saldo < -0.005 -> (if (tu) "debes " else "debe ") + dineroSplit(-c.saldo)
                             else -> if (tu) "estás a mano" else "a mano"
                         },
                         style = MaterialTheme.typography.bodySmall, color = apagado,
                     )
                 }
-                Barra(c.gasto / tope, BarraGasto, dinero(c.gasto))
-                Barra(c.pago / tope, BarraPago, dinero(c.pago))
+                Barra(c.gasto / tope, BarraGasto, dineroSplit(c.gasto))
+                Barra(c.pago / tope, BarraPago, dineroSplit(c.pago))
             }
         }
     }
@@ -735,32 +734,32 @@ private fun DialogoPersonaSplit(persona: String, g: Grupo, datos: DatosGrupos, o
         title = { Text(quien(persona)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (persona == YO) "Gastaste ${dinero(c.gasto)} · pagaste ${dinero(c.pago)}" else "Gastó ${dinero(c.gasto)} · pagó ${dinero(c.pago)}", fontWeight = FontWeight.SemiBold)
+                Text(if (persona == YO) "Gastaste ${dineroSplit(c.gasto)} · pagaste ${dineroSplit(c.pago)}" else "Gastó ${dineroSplit(c.gasto)} · pagó ${dineroSplit(c.pago)}", fontWeight = FontWeight.SemiBold)
                 gastos.filter { it.tipo == Grupos.GASTO }.forEach { x ->
                     val parte = datos.partesDe[x.id].orEmpty().firstOrNull { it.persona == persona }?.monto ?: 0.0
                     if (parte > 0 || x.pago == persona) Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(x.concepto)
                             Text(
-                                textoDia(diaDe(x.fecha)) + if (x.pago == persona) " · lo pagó (${dinero(x.monto)})" else "",
+                                textoDia(diaDe(x.fecha)) + if (x.pago == persona) " · lo pagó (${dineroSplit(x.monto)})" else "",
                                 style = MaterialTheme.typography.bodySmall, color = apagado,
                             )
                         }
-                        Text(if (parte > 0) dinero(parte) else "no le toca", color = if (parte > 0) MaterialTheme.colorScheme.onSurface else apagado)
+                        Text(if (parte > 0) dineroSplit(parte) else "no le toca", color = if (parte > 0) MaterialTheme.colorScheme.onSurface else apagado)
                     }
                 }
                 gastos.filter { it.tipo == Grupos.PAGO }.forEach { x ->
                     val a = datos.partesDe[x.id].orEmpty().firstOrNull()?.persona
                     if (x.pago == persona || a == persona) Text(
-                        "${textoDia(diaDe(x.fecha))}: ${quien(x.pago)} le pagó ${dinero(x.monto)} a ${quien(a ?: "")}",
+                        "${textoDia(diaDe(x.fecha))}: ${quien(x.pago)} le pagó ${dineroSplit(x.monto)} a ${quien(a ?: "")}",
                         style = MaterialTheme.typography.bodySmall, color = apagado,
                     )
                 }
                 val tu = persona == YO
                 Text(
                     when {
-                        c.saldo > 0.005 -> (if (tu) "Te deben " else "Le deben ") + dinero(c.saldo)
-                        c.saldo < -0.005 -> (if (tu) "Debes " else "Debe ") + dinero(-c.saldo)
+                        c.saldo > 0.005 -> (if (tu) "Te deben " else "Le deben ") + dineroSplit(c.saldo)
+                        c.saldo < -0.005 -> (if (tu) "Debes " else "Debe ") + dineroSplit(-c.saldo)
                         else -> if (tu) "Estás a mano" else "Está a mano"
                     },
                     fontWeight = FontWeight.SemiBold,
@@ -795,10 +794,7 @@ private fun DialogoPago(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    monto, { monto = it }, Modifier.fillMaxWidth(), label = { Text("Cuánto") }, prefix = { Text("$") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
-                )
+                CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth(), etiqueta = "Cuánto")
                 Text(
                     "Solo queda anotado en el split: la transferencia en sí ya aparece en tus movimientos si llegó al banco.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

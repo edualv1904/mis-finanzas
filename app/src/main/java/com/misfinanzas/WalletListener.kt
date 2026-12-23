@@ -1,6 +1,7 @@
 package com.misfinanzas
 
 import android.app.Notification
+import android.content.ComponentName
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -17,11 +18,20 @@ class WalletListener : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onListenerConnected() {
+        Escucha.latido(applicationContext)
         // Recoge pagos cuya notificación siga visible pero que llegaron mientras no escuchábamos.
         activeNotifications?.forEach(::procesar)
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification) = procesar(sbn)
+    override fun onListenerDisconnected() {
+        Log.w(TAG, "Android desconectó el lector: pidiendo que lo vuelva a conectar")
+        requestRebind(ComponentName(this, WalletListener::class.java))
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        Escucha.latido(applicationContext)
+        procesar(sbn)
+    }
 
     private fun procesar(sbn: StatusBarNotification) {
         if (!Recoleccion.vigila(sbn.packageName)) return
@@ -33,11 +43,15 @@ class WalletListener : NotificationListenerService() {
         val fuente = Fuentes.para(sbn.packageName)
         val pago = fuente?.parse(titulo, texto)
         if (fuente == null || pago == null) {
-            Log.i(TAG, "Notificación de ${sbn.packageName} no reconocida: '$titulo' / '$texto'")
+            val destino = Ruido.destino(titulo, texto)
+            // Los códigos de seguridad no se guardan ni se escriben en el log.
+            if (destino == Ruido.Destino.DESCARTAR) return
+            Log.i(TAG, "Notificación de ${sbn.packageName} no reconocida ($destino): '$titulo' / '$texto'")
             if (titulo.isNotBlank() || texto.isNotBlank()) {
+                val etiqueta = if (destino == Ruido.Destino.IGNORAR) "ignorar" else null
                 scope.launch {
                     val dao = FinanzasDb.get(applicationContext).dao()
-                    dao.guardarCruda(NotificacionCruda(paquete = sbn.packageName, titulo = titulo, texto = texto, fecha = fecha))
+                    dao.guardarCruda(NotificacionCruda(paquete = sbn.packageName, titulo = titulo, texto = texto, fecha = fecha, etiqueta = etiqueta))
                     dao.recortarCrudas()
                 }
             }

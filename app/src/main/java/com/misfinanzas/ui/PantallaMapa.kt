@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
@@ -34,6 +35,7 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
+import com.google.maps.android.compose.ComposeMapColorScheme
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
@@ -43,10 +45,13 @@ import com.google.maps.android.compose.rememberCameraPositionState
 /** Centro de México, por si el mes aún no tiene gastos con ubicación. */
 val CENTRO_INICIAL = LatLng(19.4326, -99.1332)
 
+/** El mapa va con el modo de la app, no con el del teléfono. */
+fun colorMapa() = if (com.misfinanzas.Ajustes.modoOscuro) ComposeMapColorScheme.DARK else ComposeMapColorScheme.LIGHT
+
 /** Todos los gastos del mes con ubicación, como pines. Tocar el globo abre el movimiento. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PantallaMapa(vm: FinanzasViewModel, botonMenu: @Composable () -> Unit) {
+fun PantallaMapa(vm: FinanzasViewModel, onVolver: () -> Unit) {
     val mes by vm.mes.collectAsStateWithLifecycle()
     val puntos by vm.conUbicacion.collectAsStateWithLifecycle()
     val tarjetas by vm.tarjetas.collectAsStateWithLifecycle()
@@ -79,7 +84,9 @@ fun PantallaMapa(vm: FinanzasViewModel, botonMenu: @Composable () -> Unit) {
                         IconButton(onClick = { vm.cambiarMes(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente") }
                     }
                 },
-                navigationIcon = botonMenu,
+                navigationIcon = {
+                    IconButton(onClick = onVolver) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
+                },
             )
         },
     ) { padding ->
@@ -87,6 +94,7 @@ fun PantallaMapa(vm: FinanzasViewModel, botonMenu: @Composable () -> Unit) {
             GoogleMap(
                 modifier = Modifier.fillMaxSize(),
                 cameraPositionState = camara,
+                mapColorScheme = colorMapa(),
                 uiSettings = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false),
             ) {
                 gastos.forEach { t ->

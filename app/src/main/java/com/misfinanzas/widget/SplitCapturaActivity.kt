@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.lifecycle.lifecycleScope
+import com.misfinanzas.Ajustes
 import com.misfinanzas.Grupos
 import com.misfinanzas.data.FinanzasDb
 import com.misfinanzas.ui.DatosGrupos
@@ -24,6 +25,7 @@ import kotlinx.coroutines.withContext
 class SplitCapturaActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ajustes.cargar(applicationContext)
         val grupoId = intent.getLongExtra(EXTRA_GRUPO, -1)
         val dao = FinanzasDb.get(this).dao()
 

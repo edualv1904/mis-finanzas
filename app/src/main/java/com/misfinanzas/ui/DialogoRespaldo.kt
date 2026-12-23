@@ -30,7 +30,7 @@ import java.util.Locale
 
 private val fmtRespaldo = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM, HH:mm", Locale("es", "MX"))
 
-/** Texto corto para el menú: cuándo fue el último respaldo. */
+/** Texto corto para Más: cuándo fue el último respaldo. */
 fun resumenRespaldo(): String = when {
     !Respaldo.conectado -> "Sin conectar"
     Respaldo.error != null -> "Revisar: falló el último intento"

@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -29,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.misfinanzas.Deudas
 import com.misfinanzas.data.Deuda
@@ -79,7 +76,8 @@ fun PantallaDebo(
     onAnotar: (DeudaMov) -> Unit,
     onEditarMov: (DeudaMov) -> Unit,
     onBorrarMov: (DeudaMov) -> Unit,
-    botonMenu: @Composable () -> Unit,
+    /** Pestañas de Personas, bajo el título mientras no hay nada abierto. */
+    pestanas: @Composable () -> Unit,
     /** Libreta que abrir de entrada (al venir del perfil de una persona). */
     inicial: Long? = null,
     /** Regresar al perfil de donde vino, en vez de a la lista de Debo. */
@@ -106,14 +104,17 @@ fun PantallaDebo(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(abierta?.persona ?: "Debo") },
-                navigationIcon = {
-                    if (abierta != null) IconButton(onClick = cerrar) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver")
-                    } else botonMenu()
-                },
-            )
+            Column {
+                TopAppBar(
+                    title = { Text(abierta?.persona ?: "Personas") },
+                    navigationIcon = {
+                        if (abierta != null) IconButton(onClick = cerrar) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver")
+                        }
+                    },
+                )
+                if (abierta == null) pestanas()
+            }
         },
         floatingActionButton = {
             if (abierta == null) FloatingActionButton(onClick = { nueva = true }) { Icon(Icons.Default.Add, "Nueva deuda") }
@@ -271,10 +272,7 @@ fun PantallaDebo(
             onDismissRequest = { movAbierto = null },
             title = { Text("${m.nota.ifBlank { if (m.tipo == Deudas.ABONO) "Abono" else "Se sumó" }} · ${dia(m.fecha)}") },
             text = {
-                OutlinedTextField(
-                    monto, { monto = it }, Modifier.fillMaxWidth(), label = { Text("Monto") },
-                    prefix = { Text("$") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
+                CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth(), etiqueta = "Monto")
             },
             confirmButton = {
                 Row {
@@ -306,7 +304,6 @@ private fun DialogoDeuda(
     var preguntar by remember { mutableStateOf(inicial?.preguntarSabado ?: true) }
     val tarifaN = leerMonto(tarifa)
     val valido = persona.isNotBlank() && (!porSesion || tarifaN != null)
-    val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 
     AlertDialog(
         onDismissRequest = onCerrar,
@@ -314,20 +311,18 @@ private fun DialogoDeuda(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CampoPersonas(elegidas, { elegidas = it }, conocidas, varias = false, etiqueta = "A quién", onEscribiendo = { escrito = it })
-                if (inicial == null) OutlinedTextField(
-                    debes, { debes = it }, Modifier.fillMaxWidth(), label = { Text("Cuánto le debes ahorita") },
-                    prefix = { Text("$") }, keyboardOptions = decimal,
-                    supportingText = { Text("Déjalo vacío si todavía no le debes nada") },
+                if (inicial == null) CampoMonto(
+                    debes, { debes = it }, Modifier.fillMaxWidth(), etiqueta = "Cuánto le debes ahorita",
+                    ayuda = "Déjalo vacío si todavía no le debes nada",
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(porSesion, { porSesion = it })
                     Text("Se suma cada vez que voy (sesiones, clases…)")
                 }
                 if (porSesion) {
-                    OutlinedTextField(
-                        tarifa, { tarifa = it }, Modifier.fillMaxWidth(), label = { Text("Cuánto cuesta cada vez") },
-                        prefix = { Text("$") }, keyboardOptions = decimal,
-                        supportingText = { if (inicial != null) Text("Si sube, cámbiala aquí: lo ya anotado no cambia") },
+                    CampoMonto(
+                        tarifa, { tarifa = it }, Modifier.fillMaxWidth(), etiqueta = "Cuánto cuesta cada vez",
+                        ayuda = if (inicial != null) "Si sube, cámbiala aquí: lo ya anotado no cambia" else null,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(preguntar, { preguntar = it })
@@ -381,10 +376,7 @@ private fun DialogoMovimiento(
         title = { Text(titulo) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    monto, { monto = it }, Modifier.fillMaxWidth(), label = { Text("Cuánto") },
-                    prefix = { Text("$") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
+                CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth(), etiqueta = "Cuánto")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     dias.forEachIndexed { i, (t, _) -> FilterChip(elegido == i, { elegido = i }, label = { Text(t) }) }
                 }

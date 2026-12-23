@@ -12,12 +12,19 @@ No está en la Play Store; se instala con ADB.
 - Evita duplicados: si Wallet y el banco avisan del mismo pago (mismo monto y banco, y casi a la vez o con
   un comercio parecido hasta 48 h después) se guarda uno solo. Lo que marques como "Es duplicado de" no
   se vuelve a registrar.
-- Lo que no sabe leer lo guarda en "Recolectadas" para que tú lo etiquetes (gasto, ingreso,
-  transferencia o ignorar).
-- Pantalla de tarjetas con fecha de corte y fecha límite de pago, y aviso diario cuando se acerca el límite.
+- Lo que no sabe leer lo guarda en Más → "Notificaciones por revisar" para que tú lo etiquetes (gasto, ingreso,
+  transferencia o ignorar). La publicidad clara y las confirmaciones de pago entran ya ignoradas, y los
+  códigos de seguridad nunca se guardan.
+- Si Android desconecta el lector de notificaciones, la app lo nota, lo reconecta y te avisa.
+- Pantalla de tarjetas con fecha de corte y fecha límite de pago. El aviso de pago usa el monto del banco que
+  escribiste menos lo abonado; si no lo pusiste, muestra lo registrado y te pide revisar tu banco.
+- **Topes de gasto** al mes (apps y juegos, pedidos a domicilio): avisa al 80 % y con cada compra después de
+  pasarte. Se cambian en Más; en 0 no avisan.
 - Compras a meses: pasas una compra a N meses y la app suma cada mensualidad en su mes, no la compra entera.
 - Huella, rostro o PIN para entrar (se vuelve a pedir tras 60 s fuera de la app).
-- "Ocultar cantidades" (el ojo de arriba) para enseñar la app sin mostrar cifras; también aplica al widget.
+- "Ocultar cantidades" (el ojo de arriba) para enseñar la app sin mostrar cifras; también aplica al widget de
+  gastos. Volver a mostrarlas pide huella o PIN. Split siempre se ve.
+- Modo oscuro (se activa en Más; los widgets siguen blancos).
 - Mapa de gastos: cada compra en persona guarda dónde estabas al pagar (una sola lectura de ubicación,
   no te sigue). Las compras en línea y suscripciones no se ubican. También puedes poner el lugar a mano.
 - Widget con lo gastado esta semana y hoy, y captura rápida de gastos a mano.
@@ -44,14 +51,18 @@ No está en la Play Store; se instala con ADB.
 ```
 app/src/main/java/com/misfinanzas/
   WalletListener.kt   Servicio que recibe cada notificación
-  Parsers.kt          Un lector por app + nombres de tarjeta + tipos + "gemelas" (duplicados)
+  Parsers.kt          Un lector por app + qué ignorar + nombres de tarjeta + tipos + "gemelas" (duplicados)
   Categorias.kt       Reglas comercio → categoría (EL ORDEN IMPORTA)
   Registro.kt         Única vía de escritura: llaves anti-duplicado, fusión, importar archivo
   Ciclos.kt           Fechas de corte / límite de pago
-  Recordatorios.kt    Aviso diario de fecha límite
+  EstadosTarjeta.kt   Monto del banco y lo abonado por corte
+  Recordatorios.kt    Aviso de fecha límite de pago
+  Topes.kt            Topes de gasto mensuales
+  Escucha.kt          Vigila y reconecta el lector de notificaciones
+  Montos.kt           Comas y centavos al escribir dinero
   Meses.kt            Compras a meses: reparto de mensualidades
   Ubicacion.kt        Ubicación de cada compra en persona + dirección escrita
-  Ajustes.kt          Preferencias (huella, ocultar cantidades)
+  Ajustes.kt          Preferencias (huella, ocultar cantidades, modo oscuro, topes)
   Respaldo.kt         Respaldo semanal a Google Drive (+ carpetas de los splits)
   Cobros.kt           Me deben
   Deudas.kt           Debo
@@ -110,7 +121,7 @@ En el mismo proyecto de Google Cloud:
 2. **Google Auth Platform → Comenzar**: tipo *Externo*, tu correo de contacto. En *Público* agrega tu cuenta
    como usuario de prueba (o publica la app para que el permiso no caduque a los 7 días).
 3. **Clientes → Crear cliente → Android** con el paquete `com.misfinanzas` y el SHA-1 de tu llave de firma.
-4. En la app: menú → **Respaldo en Drive** → *Usar el WiFi actual* (estando en casa) → *Conectar Drive*.
+4. En la app: Más → **Respaldo en Drive** → *Usar el WiFi actual* (estando en casa) → *Conectar Drive*.
 
 No hace falta copiar ningún ID a la app: Google la reconoce por el paquete y la huella.
 
@@ -123,7 +134,7 @@ No hace falta copiar ningún ID a la app: Google la reconoce por el paquete y la
   "OXXO GAS" debe ir a Gasolina antes de que "OXXO" lo mande a Súper).
 - **Otro banco**: escribe un `object` nuevo que implemente `FuenteNotificacion` en `Parsers.kt`, agrégalo a
   `Fuentes.todas`, su paquete a `<queries>` en `AndroidManifest.xml`, y una prueba en `ParsersTest.kt`.
-  Las notificaciones que juntes en "Recolectadas" sirven de ejemplo para escribirlo.
+  Las que juntes en "Notificaciones por revisar" sirven de ejemplo para escribirlo.
 
 ## Tipos de movimiento
 

@@ -1,7 +1,9 @@
 package com.misfinanzas.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,7 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -39,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,39 +63,57 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.misfinanzas.R
 import com.misfinanzas.Meses
 import com.misfinanzas.Tipos
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.painterResource
 import com.misfinanzas.Ajustes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.misfinanzas.FinanzasViewModel
 import com.misfinanzas.data.Transaccion
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun PantallaPrincipal(
     abrirAjustesNotificaciones: () -> Unit,
-    botonMenu: @Composable () -> Unit,
+    /** Abrir el mapa del mes; null = esta versión no tiene mapa. */
+    onMapa: (() -> Unit)?,
+    /** Tocar la barra de un tope, para cambiarlo. */
+    onTope: (com.misfinanzas.Topes.Tope) -> Unit,
+    /** El ojo: true = ocultar cantidades, false = mostrarlas (pide huella). */
+    onOcultar: (Boolean) -> Unit,
     vm: FinanzasViewModel = viewModel(),
     grupos: DatosGrupos? = null,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val mes by vm.mes.collectAsStateWithLifecycle()
     val lista by vm.transacciones.collectAsStateWithLifecycle()
     val tarjetas by vm.tarjetas.collectAsStateWithLifecycle()
     val credito by vm.tarjetasConfig.collectAsStateWithLifecycle()
 
     var tieneAcceso by remember { mutableStateOf(true) }
+    var callado by remember { mutableStateOf<Long?>(null) }
     var ubicacion by remember { mutableStateOf(true) }
     var ubicacionSiempre by remember { mutableStateOf(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         tieneAcceso = ctx.packageName in NotificationManagerCompat.getEnabledListenerPackages(ctx)
+        callado = com.misfinanzas.Escucha.calladoDesde(ctx)
         ubicacion = com.misfinanzas.Ubicacion.hayPermiso(ctx)
         ubicacionSiempre = com.misfinanzas.Ubicacion.hayPermisoSiempre(ctx)
     }
 
     var pestana by remember { mutableIntStateOf(0) }
+    val scroll = rememberLazyListState()
+    val alcance = rememberCoroutineScope()
+    // Otro mes: volver arriba para ver su total.
+    fun cambiarMes(pasos: Long) {
+        vm.cambiarMes(pasos)
+        alcance.launch { scroll.scrollToItem(0) }
+    }
+    // Otra pestaña: si el resumen del mes ya no se ve, empezar justo bajo las pestañas.
+    fun elegirPestana(i: Int) {
+        pestana = i
+        if (scroll.firstVisibleItemIndex > 0) alcance.launch { scroll.scrollToItem(1) }
+    }
     var editando by remember { mutableStateOf<Transaccion?>(null) }
     var compartiendo by remember { mutableStateOf<Transaccion?>(null) }
 
@@ -99,19 +122,21 @@ fun PantallaPrincipal(
             CenterAlignedTopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { vm.cambiarMes(-1) }) {
+                        IconButton(onClick = { cambiarMes(-1) }) {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Mes anterior")
                         }
                         Text(textoMes(mes))
-                        IconButton(onClick = { vm.cambiarMes(1) }) {
+                        IconButton(onClick = { cambiarMes(1) }) {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente")
                         }
                     }
                 },
-                navigationIcon = botonMenu,
+                navigationIcon = {
+                    if (onMapa != null) IconButton(onClick = onMapa) { Icon(painterResource(R.drawable.ic_location_on), "Mapa") }
+                },
                 actions = {
                     val ocultos = Ajustes.saldosOcultos
-                    IconButton(onClick = { cambiarOcultos(ctx, scope, !ocultos) }) {
+                    IconButton(onClick = { onOcultar(!ocultos) }) {
                         Icon(
                             painterResource(if (ocultos) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
                             if (ocultos) "Mostrar cantidades" else "Ocultar cantidades",
@@ -126,19 +151,29 @@ fun PantallaPrincipal(
             }
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (!tieneAcceso) AvisoPermiso(abrirAjustesNotificaciones)
-            else if (!ubicacionSiempre && !Ajustes.sinAvisoUbicacion) AvisoUbicacion(ubicacionConcedida = ubicacion) { ubicacionSiempre = it }
+        // Una sola lista: avisos y totales se van al bajar; las pestañas se quedan pegadas arriba.
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 88.dp)) {
+            item(key = "totales") {
+                Column {
+                    if (!tieneAcceso) AvisoPermiso(abrirAjustesNotificaciones)
+                    else if ((callado ?: 0L) > com.misfinanzas.Escucha.AVISO_MS) AvisoCallado(callado!!) {
+                        com.misfinanzas.Escucha.reconectar(ctx)
+                        callado = null
+                    }
+                    else if (!ubicacionSiempre && !Ajustes.sinAvisoUbicacion) AvisoUbicacion(ubicacionConcedida = ubicacion) { ubicacionSiempre = it }
 
-            Total(lista)
-
-            TabRow(selectedTabIndex = pestana) {
-                Tab(pestana == 0, { pestana = 0 }, text = { Text("Movimientos") })
-                Tab(pestana == 1, { pestana = 1 }, text = { Text("Resumen") })
+                    Total(lista, onTope)
+                }
+            }
+            stickyHeader(key = "pestanas") {
+                TabRow(selectedTabIndex = pestana) {
+                    Tab(pestana == 0, { elegirPestana(0) }, text = { Text("Movimientos") })
+                    Tab(pestana == 1, { elegirPestana(1) }, text = { Text("Resumen") })
+                }
             }
             when (pestana) {
-                0 -> Movimientos(lista, onClick = { editando = it })
-                else -> Resumen(lista)
+                0 -> movimientos(lista, onClick = { editando = it })
+                else -> resumen(lista)
             }
         }
     }
@@ -188,6 +223,26 @@ private fun AvisoPermiso(abrir: () -> Unit) {
             Text("Sin él no puedo registrar tus pagos de Google Wallet automáticamente.")
             Spacer(Modifier.height(8.dp))
             Button(onClick = abrir) { Text("Dar acceso") }
+        }
+    }
+}
+
+/** El lector tiene permiso pero lleva horas sin recibir nada: Android lo desconectó. */
+@Composable
+private fun AvisoCallado(calladoMs: Long, reconectar: () -> Unit) {
+    val horas = calladoMs / 3_600_000L
+    Card(
+        Modifier.fillMaxWidth().padding(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("No están entrando notificaciones", fontWeight = FontWeight.Bold)
+            Text(
+                "Llevo $horas horas sin recibir ninguna. Android a veces desconecta la app; " +
+                    "los pagos de estas horas hay que agregarlos a mano.",
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = reconectar) { Text("Reconectar") }
         }
     }
 }
@@ -249,7 +304,7 @@ private fun Etiqueta(texto: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Total(lista: List<Transaccion>) {
+private fun Total(lista: List<Transaccion>, onTope: (com.misfinanzas.Topes.Tope) -> Unit) {
     val gastos = lista.total(Tipos.GASTO)
     val ingresos = lista.total(Tipos.INGRESO)
     val balance = ingresos - gastos
@@ -277,35 +332,68 @@ private fun Total(lista: List<Transaccion>) {
                     )
                 }
             }
+            val topes = com.misfinanzas.Topes.todos.filter { Ajustes.tope(it) > 0 }
+            if (topes.isNotEmpty()) {
+                HorizontalDivider(Modifier.padding(vertical = 16.dp))
+                topes.forEachIndexed { i, t ->
+                    if (i > 0) Spacer(Modifier.height(4.dp))
+                    BarraTope(t.nombre, com.misfinanzas.Topes.total(t, lista), Ajustes.tope(t)) { onTope(t) }
+                }
+            }
         }
     }
 }
 
+/** Cuánto llevas de un tope del mes; la barra se pone roja al pasarte. */
 @Composable
-private fun Movimientos(lista: List<Transaccion>, onClick: (Transaccion) -> Unit) {
-    if (lista.isEmpty()) {
-        Text(
-            "Aún no hay movimientos este mes.\nPaga con Google Wallet o agrégalos con el botón +.",
-            Modifier.fillMaxWidth().padding(32.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun BarraTope(nombre: String, total: Double, tope: Double, onClick: () -> Unit) {
+    val pasado = total >= tope - 0.005
+    val color = if (pasado) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Cambiar tope", onClick = onClick).padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(nombre, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "${dinero(total)} de ${dinero(tope)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (pasado) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (pasado) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        LinearProgressIndicator(
+            progress = { (total / tope).coerceIn(0.0, 1.0).toFloat() },
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+            color = color,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
         )
+    }
+}
+
+private fun LazyListScope.movimientos(lista: List<Transaccion>, onClick: (Transaccion) -> Unit) {
+    if (lista.isEmpty()) {
+        item(key = "vacio") {
+            Text(
+                "Aún no hay movimientos este mes.\nPaga con Google Wallet o agrégalos con el botón +.",
+                Modifier.fillMaxWidth().padding(32.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         return
     }
-    val porDia = lista.groupBy { diaDe(it.fecha) }
-    LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
-        porDia.forEach { (dia, items) ->
-            item(key = "dia-$dia") {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Etiqueta(textoDia(dia))
-                    Etiqueta(dinero(items.total(Tipos.GASTO)))
-                }
+    lista.groupBy { diaDe(it.fecha) }.forEach { (dia, items) ->
+        item(key = "dia-$dia") {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Etiqueta(textoDia(dia))
+                Etiqueta(dinero(items.total(Tipos.GASTO)))
             }
-            items(items, key = { it.id }) { t -> FilaTransaccion(t) { onClick(t) } }
         }
+        items(items, key = { it.id }) { t -> FilaTransaccion(t) { onClick(t) } }
     }
 }
 
@@ -343,26 +431,28 @@ private fun FilaTransaccion(t: Transaccion, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun Resumen(todos: List<Transaccion>) {
+private fun LazyListScope.resumen(todos: List<Transaccion>) {
     val lista = todos.filter { it.tipo == Tipos.GASTO }
     val total = lista.sumOf { it.mio }.takeIf { it > 0 } ?: 1.0
     val porCategoria = lista.groupBy { it.categoria }.mapValues { e -> e.value.sumOf { it.mio } }.toList().sortedByDescending { it.second }
     val porTarjeta = lista.groupBy { it.tarjeta }.mapValues { e -> e.value.sumOf { it.mio } }.toList().sortedByDescending { it.second }
+    val lados = Modifier.padding(horizontal = 16.dp)
 
-    LazyColumn(contentPadding = PaddingValues(16.dp, 20.dp, 16.dp, 88.dp)) {
-        item { Etiqueta("Por categoría", Modifier.padding(bottom = 4.dp)) }
-        items(porCategoria, key = { "c-" + it.first }) { (cat, monto) ->
-            val estilo = Iconos.de(cat)
-            Barra(cat, monto, monto / total, estilo.color) { IconoCaja(estilo.icono, estilo.color) }
-        }
-        item { Etiqueta("Por tarjeta", Modifier.padding(top = 24.dp, bottom = 4.dp)) }
-        items(porTarjeta, key = { "t-" + it.first }) { (tarjeta, monto) ->
-            Barra(tarjeta, monto, monto / total, Tinta) {
-                LogoTarjeta(tarjeta) { IconoCaja(R.drawable.ic_credit_card, Tinta) }
+    item(key = "por-categoria") { Etiqueta("Por categoría", lados.padding(top = 20.dp, bottom = 4.dp)) }
+    items(porCategoria, key = { "c-" + it.first }) { (cat, monto) ->
+        val estilo = Iconos.de(cat)
+        Box(lados) { Barra(cat, monto, monto / total, estilo.color) { IconoCaja(estilo.icono, estilo.color) } }
+    }
+    item(key = "por-tarjeta") { Etiqueta("Por tarjeta", lados.padding(top = 24.dp, bottom = 4.dp)) }
+    items(porTarjeta, key = { "t-" + it.first }) { (tarjeta, monto) ->
+        Box(lados) {
+            Barra(tarjeta, monto, monto / total, MaterialTheme.colorScheme.onSurface) {
+                LogoTarjeta(tarjeta) { IconoCaja(R.drawable.ic_credit_card, MaterialTheme.colorScheme.onSurface) }
             }
         }
-        item {
+    }
+    item(key = "no-cuentan") {
+        Column(lados) {
             Etiqueta("No cuentan como gasto", Modifier.padding(top = 24.dp, bottom = 4.dp))
             FilaOtros("Ingresos", "+${dinero(todos.total(Tipos.INGRESO))}", Tipos.INGRESO)
             FilaOtros("Transferencias", dinero(todos.total(Tipos.TRANSFERENCIA)), Tipos.TRANSFERENCIA)
@@ -395,7 +485,7 @@ private fun Barra(etiqueta: String, monto: Double, fraccion: Double, color: Colo
                 LinearProgressIndicator(
                     progress = { fraccion.toFloat() },
                     modifier = Modifier.weight(1f).height(6.dp).clip(CircleShape),
-                    color = color,
+                    color = color.legible(),
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     gapSize = 0.dp,
                     drawStopIndicator = {},

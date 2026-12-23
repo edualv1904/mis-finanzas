@@ -18,7 +18,7 @@ object Meses {
     fun idCompra(claveUnica: String?): Long? =
         claveUnica?.takeIf { it.startsWith("msi|") }?.split("|")?.getOrNull(1)?.toLongOrNull()
 
-    /** Reparte en centavos: 5,528.30 / 3 = 1,842.77 + 1,842.77 + 1,842.76. */
+    /** Reparte en centavos: 2,000.00 / 3 = 666.67 + 666.67 + 666.66. */
     fun montos(total: Double, meses: Int): List<Double> {
         val centavos = Math.round(total * 100)
         val base = centavos / meses

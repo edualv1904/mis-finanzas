@@ -53,6 +53,46 @@ class ParsersTest {
     }
 
     @Test
+    fun bbvaDebito() {
+        // Pagar la tarjeta de Mercado Pago no es gasto; una compra normal con débito sí.
+        assertPago(
+            BbvaParser.parse("Compra con TDD", "Compra con TDD 1234 en MERPAGO*TARJETADE \$1,500.00 27 noviembre 09:00h"),
+            "MERPAGO*TARJETADE", 1500.0, "BBVA Débito", Tipos.TRANSFERENCIA,
+        )
+        assertPago(
+            BbvaParser.parse("Compra con TDD", "Compra con TDD 1234 en OXXO CENTRO \$30.00 27 noviembre 09:00h"),
+            "OXXO CENTRO", 30.0, "BBVA Débito",
+        )
+        assertPago(
+            BbvaParser.parse("Compra con TDC", "Compra con TDC 4321 en MERPAGO*CAFESOL \$400.00 13 diciembre 12:00h"),
+            "MERPAGO*CAFESOL", 400.0, "BBVA Crédito",
+        )
+    }
+
+    @Test
+    fun ruido() {
+        fun destino(titulo: String, texto: String) = Ruido.destino(titulo, texto)
+        assertEquals(Ruido.Destino.DESCARTAR, destino("RappiCard:", "Para validar tu compra ingresa el código: 123456"))
+        listOf(
+            "Recibimos tu pago por \$1,200.00" to "¡Muchas gracias! Con tu pago a tiempo mantienes un buen historial.",
+            "Recibiste un abono en tu tarjeta" to "Tienes un abono a tu tarjeta *4321 de \$1,300.00. Esta información te ayuda.",
+            "RappiCard" to "Tu pago de \$1,400.00 a tu Rappicard fue exitoso 🎉.",
+            "Pagaste \$ 1,500.00 a tu tarjeta de crédito" to "¡Cubriste el total y liberaste límite!",
+            "Notificacion" to "Deposito SPEI 123456 COSTCO BANAMEX 123 monto \$1,600.00 el 27/11/26 09:00:00 AM. Auto. 123456",
+            "Compra rechazada por \$100.00" to "Rechazamos una compra en COMERCIO EJEMPLO con tu tarjeta con terminación 5678.",
+            "McDonald's con 63% OFF" to "Pide 2 McMuffin Salchicha + Café por solo \$69.",
+            "💙 Más tranquilidad para tus planes" to "Tu préstamo BBVA podría ayudarte a pagar menos intereses.",
+        ).forEach { (t, x) -> assertEquals(t, Ruido.Destino.IGNORAR, destino(t, x)) }
+        // Lo que parezca un movimiento, o no se sepa qué es, se queda para revisar.
+        listOf(
+            "Pagaste \$250 en CFE" to "Ganaste 5% de cashback",
+            "Transferencia enviada" to "Enviaste \$300.00 a Ana",
+            "Compra con tarjeta" to "Compra por \$99.00 con 10% de descuento",
+            "Tienes un recibo que vence hoy" to "Paga ahora \$ 500 a Telcel.",
+        ).forEach { (t, x) -> assertEquals(t, Ruido.Destino.REVISAR, destino(t, x)) }
+    }
+
+    @Test
     fun mercadoPago() {
         assertPago(
             MercadoPagoParser.parse("Compra por \$ 1,500 fue aprobada", "Ve los detalles de tu compra en CHOPO 1234 HEB CENTRO aquí."),
@@ -211,6 +251,14 @@ class ParsersTest {
             "DLO*UBER" to "Transporte",
             "PAYPAL *UBRPAGOSMEX" to "Transporte",
             "TH CENTRO" to "Comida",
+            "PAYPAL *GOOGLE SUPERCE" to "Apps y juegos",
+            "PAY PAL GOOGLE ROBLOX" to "Apps y juegos",
+            "PAY PAL*GOOGLE GOOGLE" to "Apps y juegos",
+            "PAYPAL*GOOGLESUPERCELL" to "Apps y juegos",
+            "PAYPAL GOOGLEGOOGLEONE" to "Servicios",
+            "Google YouTubePremium" to "Entretenimiento",
+            "SUPERCENTER CENTRO" to "Súper",
+            "PAYPAL *TIKTOK SHOP" to "Otros",
             "GASOL SERVICIO CENTRO" to "Gasolina",
             "AUTOPISTA CENTRO" to "Transporte",
             "Mercado Pago (comercio no especificado)" to "Otros",

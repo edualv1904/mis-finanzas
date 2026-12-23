@@ -81,20 +81,21 @@ object Registro {
             }
 
             val categoria = dao.categoriaDe(pago.comercio) ?: Categorias.adivinar(pago.comercio)
-            dao.insertar(
-                Transaccion(
-                    monto = pago.monto,
-                    moneda = pago.moneda,
-                    comercio = pago.comercio,
-                    tarjeta = pago.tarjeta,
-                    fecha = fecha,
-                    categoria = categoria,
-                    fuente = fuente,
-                    claveUnica = clave,
-                    tipo = pago.tipo,
-                )
+            val nueva = Transaccion(
+                monto = pago.monto,
+                moneda = pago.moneda,
+                comercio = pago.comercio,
+                tarjeta = pago.tarjeta,
+                fecha = fecha,
+                categoria = categoria,
+                fuente = fuente,
+                claveUnica = clave,
+                tipo = pago.tipo,
             )
+            val id = dao.insertar(nueva)
             refrescarWidgets(ctx)
+            if (id > 0) runCatching { Topes.revisar(ctx, nueva) }
+                .onFailure { Log.w("Registro", "No pude revisar los topes", it) }
             Resultado.NUEVO
         }
 
@@ -102,6 +103,35 @@ object Registro {
      * Registra las notificaciones que etiquetaste en la pantalla de recolección y que ahora sí
      * sabemos leer. Tu etiqueta manda sobre el tipo que adivine el parser. Es seguro repetirlo.
      */
+    /**
+     * Aplica [Ruido] y los parsers nuevos a lo que ya estaba guardado. Solo una vez: si después regresas
+     * una ignorada a "sin revisar", se respeta.
+     */
+    suspend fun depurarCrudasUnaVez(ctx: Context) {
+        val prefs = ctx.getSharedPreferences("registro", Context.MODE_PRIVATE)
+        if (prefs.getBoolean(DEPURADAS, false)) return
+        val dao = FinanzasDb.get(ctx).dao()
+        val codigos = mutableListOf<Long>()
+        for (n in dao.crudasTodas()) {
+            val fuente = Fuentes.para(n.paquete)
+            val pago = fuente?.parse(n.titulo, n.texto)
+            if (fuente != null && pago != null) {
+                if (n.etiqueta != null) continue
+                registrarPago(ctx, pago, fuente.id, n.fecha, Claves.de(fuente.id, sbnKey = "", n.titulo, n.texto, n.fecha))
+                dao.etiquetarCruda(n.id, pago.tipo)
+                continue
+            }
+            when (Ruido.destino(n.titulo, n.texto)) {
+                Ruido.Destino.DESCARTAR -> codigos += n.id
+                Ruido.Destino.IGNORAR -> if (n.etiqueta == null) dao.etiquetarCruda(n.id, "ignorar")
+                Ruido.Destino.REVISAR -> Unit
+            }
+        }
+        dao.borrarCrudas(codigos)
+        prefs.edit().putBoolean(DEPURADAS, true).apply()
+        Log.i("Registro", "Notificaciones depuradas: ${codigos.size} códigos borrados")
+    }
+
     /** Las notificaciones que marcaste "Ignorar" se borran solas a los 30 días de haber llegado. */
     suspend fun limpiarIgnoradas(ctx: Context): Int {
         val limite = System.currentTimeMillis() - DIAS_IGNORADAS * 86_400_000L
@@ -226,6 +256,7 @@ object Registro {
 
     private const val ARCHIVO_IMPORTAR = "importar.json"
     private const val DIAS_IGNORADAS = 30
+    private const val DEPURADAS = "crudas_depuradas_1"
 
     suspend fun guardar(ctx: Context, t: Transaccion, recordarCategoria: Boolean) {
         val dao = FinanzasDb.get(ctx).dao()

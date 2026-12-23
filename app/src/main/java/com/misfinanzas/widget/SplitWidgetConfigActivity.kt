@@ -38,12 +38,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.lifecycleScope
+import com.misfinanzas.Ajustes
 import com.misfinanzas.Grupos
 import com.misfinanzas.MainActivity
 import com.misfinanzas.data.FinanzasDb
 import com.misfinanzas.ui.DatosGrupos
 import com.misfinanzas.ui.Tema
-import com.misfinanzas.ui.dinero
+import com.misfinanzas.ui.barrasDelSistema
+import com.misfinanzas.ui.dineroSplit
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -54,6 +56,8 @@ import kotlin.math.abs
 class SplitWidgetConfigActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ajustes.cargar(applicationContext)
+        barrasDelSistema()
         val widgetId = intent?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
             ?: AppWidgetManager.INVALID_APPWIDGET_ID
         // Si sales sin elegir, Android no pone el widget.
@@ -80,7 +84,7 @@ class SplitWidgetConfigActivity : ComponentActivity() {
                         )
                         val d = datos
                         if (d != null && activos.isEmpty()) {
-                            Text("No tienes splits activos. Crea uno en la app (Menú → Split) y vuelve a poner el widget.")
+                            Text("No tienes splits activos. Crea uno en la app (Personas → Split) y vuelve a poner el widget.")
                             Button(onClick = {
                                 startActivity(Intent(this@SplitWidgetConfigActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                 finish()
@@ -105,7 +109,7 @@ class SplitWidgetConfigActivity : ComponentActivity() {
                                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-                                        if (abs(mio) > 0.005) Text(dinero(abs(mio)), fontWeight = FontWeight.Bold)
+                                        if (abs(mio) > 0.005) Text(dineroSplit(abs(mio)), fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }

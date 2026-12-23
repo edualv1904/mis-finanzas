@@ -49,6 +49,52 @@ object Recoleccion {
 }
 
 /**
+ * Qué hacer con una notificación que ningún parser supo leer. Ante la duda se guarda para que la revises:
+ * así se descubren los formatos nuevos de los bancos.
+ */
+object Ruido {
+    enum class Destino { REVISAR, IGNORAR, DESCARTAR }
+
+    /** "Para validar tu compra ingresa el código: 123456": nunca se guarda. */
+    private val codigo = Regex("""\b(?:c[oó]digo|token|nip|otp)\b\D{0,30}\d{4,8}\b""", RegexOption.IGNORE_CASE)
+
+    /** Pagos de tarjeta (ya entran como cargo a la cuenta BBVA) y compras que no se cobraron. */
+    private val confirmaciones = listOf(
+        """^Recibimos tu pago por \$""",
+        """^Tienes un abono a tu tarjeta \*?\d+ de \$""",
+        """^Tu (?:pago|abono) de \$\s?[\d,.]+ a tu Rappicard fue exitoso""",
+        """^Pagaste \$\s?[\d,.]+ a tu tarjeta de crédito""",
+        """^Deposito SPEI .+ BANAMEX\s*\d* monto \$""",
+        """^Compra rechazada por \$""",
+    ).map { Regex(it, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)) }
+
+    /** Palabras de un movimiento real: si aparece alguna, no se da por publicidad. */
+    private val movimiento = Regex(
+        """\b(?:pagaste|compraste|enviaste|transferiste|retiraste|depositaste|recibiste|cargo|abono|abonamos|abonar|""" +
+            """retiro|dep[oó]sito|transferencia|spei|devoluci[oó]n|reembolso|te devolvi[oó]|us[oó] \$|aprobada|""" +
+            """rechazada|rechazamos|cobramos|compra (?:por|con|tdc|tdd|de \$))(?!\p{L})""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val publicidad = Regex(
+        """\d\s?%\s*(?:de\s+)?(?:off|cashback|descuento|regreso)|\boff\b|\bcashback\b|\b\dx\d\b|te ahorras|\bantes \$|""" +
+            """pr[eé]stamo (?:bbva|personal|preaprobado)|\breferid[oa]s?\b|a mitad de precio|p[ií]de(?:l[oa]s?)? (?:ya|ahora)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun destino(titulo: String, texto: String): Destino {
+        val todo = "$titulo\n$texto"
+        return when {
+            codigo.containsMatchIn(todo) -> Destino.DESCARTAR
+            confirmaciones.any { it.containsMatchIn(todo) } -> Destino.IGNORAR
+            movimiento.containsMatchIn(todo) -> Destino.REVISAR
+            publicidad.containsMatchIn(todo) -> Destino.IGNORAR
+            else -> Destino.REVISAR
+        }
+    }
+}
+
+/**
  * Un solo nombre por tarjeta, sin dígitos, venga de Wallet o del banco.
  * Así el resumen agrupa bien y es fácil reconocer el mismo pago en dos notificaciones.
  */
@@ -131,6 +177,7 @@ object WalletParser : FuenteNotificacion {
 
 /**
  *   "Compra con TDC" / "COMPRA TDC EN 7 ELEVEN T1234 $50.00 03 noviembre 20:34h"
+ *   "Compra con TDD" / "Compra con TDD 1234 en MERPAGO*TARJETADE $1,500.00 27 noviembre 09:00h"
  *   "Aviso de cargo en tu cuenta" / "Tienes un cargo a tu cuenta *1234 de $250.00. ..."
  *   "Recibiste un abono en tu cuenta" / "Tienes un abono a tu cuenta *1234 de $1,000.00. ..."
  *   "BBVA" / "Abono a tu cuenta *51234 de $10,000.00"
@@ -139,7 +186,9 @@ object BbvaParser : FuenteNotificacion {
     override val id = "bbva"
     override fun esDeEsta(paquete: String) = "bancomer" in paquete || "bbva" in paquete
 
-    private val compra = Regex("""COMPRA\s+(TDC|TDD)\s+EN\s+(.+?)\s+\$\s?$MONTO""", RegexOption.IGNORE_CASE)
+    private val compra = Regex("""COMPRA\s+(?:CON\s+)?(TDC|TDD)\s+(?:\*?\d{4,5}\s+)?EN\s+(.+?)\s+\$\s?$MONTO""", RegexOption.IGNORE_CASE)
+    /** Pagar la tarjeta de Mercado Pago con la de débito llega como compra, pero no es gasto nuevo. */
+    private val pagoDeTarjeta = Regex("""^MERPAGO\s*\*\s*TARJETADE""", RegexOption.IGNORE_CASE)
     private val cargo = Regex("""cargo\s+a\s+tu\s+cuenta\s+\*?(\d+)\s+de\s+\$\s?$MONTO""", RegexOption.IGNORE_CASE)
     private val abono = Regex("""abono\s+a\s+tu\s+cuenta\s+\*?(\d+)\s+de\s+\$\s?$MONTO""", RegexOption.IGNORE_CASE)
 
@@ -147,10 +196,12 @@ object BbvaParser : FuenteNotificacion {
         val todo = "$titulo\n$texto"
         compra.find(todo)?.let { m ->
             val (tipo, comercio, montoTxt) = m.destructured
+            val debito = tipo.equals("TDD", ignoreCase = true)
             return Pago(
                 comercio = limpiar(comercio),
                 monto = monto(montoTxt) ?: return null,
-                tarjeta = if (tipo.equals("TDC", ignoreCase = true)) Tarjetas.BBVA_CREDITO else Tarjetas.BBVA_DEBITO,
+                tarjeta = if (debito) Tarjetas.BBVA_DEBITO else Tarjetas.BBVA_CREDITO,
+                tipo = if (debito && pagoDeTarjeta.containsMatchIn(comercio)) Tipos.TRANSFERENCIA else Tipos.GASTO,
             )
         }
         // El aviso de cargo no dice en qué fue; casi siempre son transferencias que haces tú.

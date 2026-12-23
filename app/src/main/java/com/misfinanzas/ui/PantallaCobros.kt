@@ -74,7 +74,7 @@ private const val DIA_MS = 86_400_000L
 private fun sugerencia(c: Cobro, ingresos: List<Transaccion>, usados: Set<Long>) =
     ingresos.firstOrNull { it.id !in usados && Cobros.coincide(it.monto, c.monto) && it.fecha >= c.vence - 25L * DIA_MS }
 
-/** "$39.83 al mes · día 4", "$1,000.00 al mes · 9 de 18 · día 15", "$500.00 · una vez · día 3". */
+/** "$40.00 al mes · día 10", "$1,000.00 al mes · 3 de 12 · día 20", "$500.00 · una vez · día 3". */
 internal fun plan(a: Acuerdo, pagados: Int) = when (a.meses) {
     null -> "${dinero(a.monto)} al mes · día ${a.dia}"
     1 -> "${dinero(a.monto)} · una vez · día ${a.dia}"
@@ -93,7 +93,8 @@ fun PantallaCobros(
     onCambiarMonto: (Cobro, Double) -> Unit,
     onTerminar: (Acuerdo) -> Unit,
     onBorrar: (Acuerdo) -> Unit,
-    botonMenu: @Composable () -> Unit,
+    /** Pestañas de Personas, bajo el título mientras no hay nada abierto. */
+    pestanas: @Composable () -> Unit,
     /** Concepto que abrir de entrada (al venir del perfil de una persona). */
     inicial: String? = null,
     /** Regresar al perfil de donde vino, en vez de a la lista de Me deben. */
@@ -132,14 +133,17 @@ fun PantallaCobros(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(abierto?.let { grupos.getValue(it).first().concepto } ?: "Me deben") },
-                navigationIcon = {
-                    if (abierto != null) IconButton(onClick = cerrar) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver")
-                    } else botonMenu()
-                },
-            )
+            Column {
+                TopAppBar(
+                    title = { Text(abierto?.let { grupos.getValue(it).first().concepto } ?: "Personas") },
+                    navigationIcon = {
+                        if (abierto != null) IconButton(onClick = cerrar) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver")
+                        }
+                    },
+                )
+                if (abierto == null) pestanas()
+            }
         },
         floatingActionButton = {
             FloatingActionButton(onClick = { if (abierto != null) nuevo = grupos.getValue(abierto).first() else nuevoVacio = true }) {
@@ -306,10 +310,9 @@ fun PantallaCobros(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(a?.concepto ?: "")
-                    OutlinedTextField(
-                        nuevoMonto, { nuevoMonto = it }, Modifier.fillMaxWidth(), label = { Text("Lo que te debe de este mes") },
-                        prefix = { Text("$") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        supportingText = { Text("Si te pagó una parte, deja aquí lo que falta") },
+                    CampoMonto(
+                        nuevoMonto, { nuevoMonto = it }, Modifier.fillMaxWidth(), etiqueta = "Lo que te debe de este mes",
+                        ayuda = "Si te pagó una parte, deja aquí lo que falta",
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { onMarcar(c, System.currentTimeMillis(), null); cobroAbierto = null }) { Text("Ya me pagó") }
@@ -542,10 +545,7 @@ private fun DialogoAcuerdo(
                     placeholder = { Text(if (tipo == Tipo.UNA_VEZ) "Préstamo, la cena…" else "Spotify, compra de…") },
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        monto, { monto = it }, Modifier.weight(1f), label = { Text(if (tipo == Tipo.UNA_VEZ) "Cuánto" else "Cada mes") },
-                        prefix = { Text("$") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    )
+                    CampoMonto(monto, { monto = it }, Modifier.weight(1f), etiqueta = if (tipo == Tipo.UNA_VEZ) "Cuánto" else "Cada mes")
                     OutlinedTextField(
                         dia, { dia = it }, Modifier.width(110.dp), label = { Text(if (tipo == Tipo.UNA_VEZ) "Paga el día" else "Día") },
                         keyboardOptions = numero,
