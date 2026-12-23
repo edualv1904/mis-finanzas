@@ -68,10 +68,15 @@ fun DialogoTransaccion(
     onCompartir: (() -> Unit)? = null,
     /** "En Viaje · tu parte $400" si ya está en un grupo. */
     enGrupo: String? = null,
+    /** Va arriba del formulario: el aviso del que sale el movimiento. */
+    arriba: (@Composable () -> Unit)? = null,
+    /** Va debajo del monto y lo recibe; arriba lo empujaría fuera de la vista mientras escribes. */
+    bajoMonto: (@Composable (monto: Double?) -> Unit)? = null,
+    puedeEliminar: Boolean = true,
 ) {
     val esNueva = inicial.id == 0L
     var modo by remember { mutableStateOf(Modo.EDITAR) }
-    var monto by remember { mutableStateOf(if (esNueva) "" else "%.2f".format(inicial.monto)) }
+    var monto by remember { mutableStateOf(if (inicial.monto <= 0 || !inicial.enPesos) "" else "%.2f".format(inicial.monto)) }
     var comercio by remember { mutableStateOf(inicial.comercio) }
     var tarjeta by remember { mutableStateOf(inicial.tarjeta) }
     var categoria by remember { mutableStateOf(inicial.categoria) }
@@ -84,7 +89,8 @@ fun DialogoTransaccion(
 
     // Un gasto que capturas a mano normalmente lo registras donde estás: se propone tu ubicación.
     LaunchedEffect(Unit) {
-        if (esNueva && com.misfinanzas.Ubicacion.hayPermiso(ctx)) {
+        // Uno que sale de un aviso pudo pasar en otro lado.
+        if (esNueva && arriba == null && com.misfinanzas.Ubicacion.hayPermiso(ctx)) {
             com.misfinanzas.Ubicacion.actual(ctx)?.let { p ->
                 if (lat == null) {
                     lat = p.latitude; lon = p.longitude
@@ -98,7 +104,7 @@ fun DialogoTransaccion(
     val focoMonto = remember { FocusRequester() }
     val teclado = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) {
-        if (esNueva) {
+        if (esNueva && inicial.monto <= 0) {
             delay(150)
             focoMonto.requestFocus()
             teclado?.show()
@@ -120,6 +126,7 @@ fun DialogoTransaccion(
             onGuardar(
                 inicial.copy(
                     monto = montoValido!!,
+                    moneda = "MXN",
                     comercio = comercio.trim(),
                     tarjeta = tarjeta.trim().ifEmpty { "Efectivo" },
                     categoria = categoria,
@@ -132,8 +139,12 @@ fun DialogoTransaccion(
             )
         },
     ) {
-        Segmentos(listOf(Tipos.GASTO to "Gasto", Tipos.INGRESO to "Ingreso", Tipos.TRANSFERENCIA to "Transferencia"), tipo, { tipo = it })
+        arriba?.invoke()
+        // Una compra a meses y sus mensualidades no cambian de tipo aquí: se contarían dos veces (ver "Quitar meses").
+        if (inicial.tipo != Tipos.MSI && inicial.fuente != Meses.FUENTE) Segmentos(listOf(Tipos.GASTO to "Gasto", Tipos.INGRESO to "Ingreso", Tipos.TRANSFERENCIA to "Transferencia"), tipo, { tipo = it })
         Campo("Cuánto") { CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth().focusRequester(focoMonto), grande = true) }
+        if (!inicial.enPesos) Detalle("Se cobró en ${dinero(inicial)}. Escribe cuánto te cobraron en pesos; mientras tanto no suma en tus gastos.")
+        bajoMonto?.invoke(montoValido)
         if (inicial.tipo == Tipos.MSI) Detalle("Compra a meses: lo que suma son sus mensualidades. El desglose está en Tarjetas.")
         if (inicial.fuente == Meses.FUENTE) Detalle("Mensualidad ${inicial.nota} de una compra a meses.")
         Campo("Dónde o qué fue") {
@@ -170,7 +181,7 @@ fun DialogoTransaccion(
             if (inicial.tipo == Tipos.MSI && onQuitarMeses != null) add { FilaAccion("Quitar meses", "Vuelve a contar completa en su fecha", R.drawable.ic_credit_card, onClick = onQuitarMeses) }
             else if (onPasarAMeses != null) add { FilaAccion("Pasar a meses", "Reparte la compra en mensualidades", R.drawable.ic_credit_card, onClick = { modo = Modo.MESES }) }
             if (buscarDuplicados != null) add { FilaAccion("Es duplicado", "Quita este y conserva el otro", R.drawable.ic_receipt_long, onClick = { modo = Modo.DUPLICADO }) }
-            if (!esNueva) add { FilaAccion("Eliminar", peligro = true, onClick = { borrando = true }) }
+            if (!esNueva && puedeEliminar) add { FilaAccion("Eliminar", peligro = true, onClick = { borrando = true }) }
         }
         if (acciones.isNotEmpty()) Tarjeta(margen = 0.dp) {
             acciones.forEachIndexed { i, accion ->
@@ -184,7 +195,7 @@ fun DialogoTransaccion(
         Modo.DUPLICADO -> FormularioDuplicado(inicial, buscarDuplicados!!, onDuplicadoDe, onCerrar = { modo = Modo.EDITAR })
         Modo.EDITAR -> Unit
     }
-    if (borrando) Confirmar("¿Eliminar este movimiento?", "${inicial.comercio} · ${dinero(inicial.monto)}", "Eliminar", onEliminar) { borrando = false }
+    if (borrando) Confirmar("¿Eliminar este movimiento?", "${inicial.comercio} · ${dinero(inicial)}", "Eliminar", onEliminar) { borrando = false }
 }
 
 private enum class Modo { EDITAR, MESES, DUPLICADO }
@@ -233,7 +244,7 @@ private fun FormularioDuplicado(
         val lista = candidatos
         when {
             lista == null -> Detalle("Buscando…")
-            lista.isEmpty() -> Text("No hay otro movimiento de ${dinero(t.monto)} tres días antes o después.", style = MaterialTheme.typography.bodyMedium)
+            lista.isEmpty() -> Text("No hay otro movimiento de ${dinero(t)} tres días antes o después.", style = MaterialTheme.typography.bodyMedium)
             else -> {
                 Detalle("Elige el que se queda. Este (${t.comercio}) se borra y, si la notificación vuelve a llegar, no se registra otra vez.")
                 Tarjeta(margen = 0.dp) {
@@ -245,7 +256,7 @@ private fun FormularioDuplicado(
                                 Text(c.comercio, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Detalle("${c.tarjeta} · ${diaHora(c.fecha)} · ${origen(c.fuente)}")
                             }
-                            Text(dinero(c.monto), style = MaterialTheme.typography.titleSmall)
+                            Text(dinero(c), style = MaterialTheme.typography.titleSmall)
                         }
                     }
                 }

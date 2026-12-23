@@ -764,7 +764,7 @@ private fun DialogoNombre(p: Perfil, perfiles: List<Perfil>, onGuardar: (String)
             }
         },
         confirmButton = {
-            BotonTexto(if (otra != null) "Juntar" else "Guardar", { onGuardar(otra?.nombre ?: nombre.trim()) }, habilitado = nombre.isNotBlank() && nombre.trim() != p.nombre)
+            BotonTexto(if (otra != null) "Juntar" else "Guardar", { onGuardar(otra?.nombre ?: nombre.trim()) }, habilitado = nombre.isNotBlank() && nombre.trim() != p.nombre && Personas.clave(nombre) != Personas.clave(com.misfinanzas.Grupos.YO))
         },
         dismissButton = { BotonTexto("Cancelar", onCerrar) },
     )

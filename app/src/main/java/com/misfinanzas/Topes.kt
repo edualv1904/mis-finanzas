@@ -65,7 +65,7 @@ object Topes {
 
     /** Lo que llevas este mes en [t] (tu parte, si fue compartido). */
     fun total(t: Tope, gastos: List<Transaccion>): Double =
-        gastos.filter { it.tipo == Tipos.GASTO && t.cuenta(it) }.sumOf { it.miParte ?: it.monto }
+        gastos.filter { it.tipo == Tipos.GASTO && t.cuenta(it) }.sumOf { it.mio }
 
     /**
      * Qué decir tras una compra de [compra] en [comercio] que deja el mes en [total]. [nivelAvisado] es
@@ -95,7 +95,7 @@ object Topes {
 
     /** Llamar después de guardar un movimiento nuevo de una notificación. */
     suspend fun revisar(ctx: Context, nueva: Transaccion) {
-        if (nueva.tipo != Tipos.GASTO) return
+        if (nueva.tipo != Tipos.GASTO || !nueva.enPesos) return
         val aplican = todos.filter { it.cuenta(nueva) }
         if (aplican.isEmpty()) return
         Ajustes.cargar(ctx)
@@ -110,7 +110,7 @@ object Topes {
             val tope = Ajustes.tope(t)
             if (tope <= 0) continue
             val avisado = if (prefs.getString("mes_${t.id}", null) == mes.toString()) prefs.getInt("nivel_${t.id}", 0) else 0
-            val aviso = aviso(t, total(t, gastos), tope, avisado, nueva.comercio, nueva.miParte ?: nueva.monto) ?: continue
+            val aviso = aviso(t, total(t, gastos), tope, avisado, nueva.comercio, nueva.mio) ?: continue
             notificar(ctx, t, aviso)
             prefs.edit().putString("mes_${t.id}", mes.toString()).putInt("nivel_${t.id}", maxOf(avisado, aviso.nivel)).apply()
         }

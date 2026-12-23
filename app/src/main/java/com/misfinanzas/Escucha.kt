@@ -90,6 +90,8 @@ object Escucha {
 class EscuchaWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         Escucha.asegurar(applicationContext)
+        // Aquí y no en RespaldoWorker: ese solo corre con WiFi, y sin WiFi es justo cuando no hay respaldo.
+        Respaldo.vigilar(applicationContext)
         return Result.success()
     }
 }

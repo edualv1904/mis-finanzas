@@ -91,6 +91,7 @@ fun PantallaPrincipal(
     var ubicacion by remember { mutableStateOf(true) }
     var ubicacionSiempre by remember { mutableStateOf(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        vm.alVolver()
         tieneAcceso = ctx.packageName in NotificationManagerCompat.getEnabledListenerPackages(ctx)
         callado = com.misfinanzas.Escucha.calladoDesde(ctx)
         ubicacion = com.misfinanzas.Ubicacion.hayPermiso(ctx)
@@ -166,12 +167,12 @@ fun PantallaPrincipal(
             onEliminar = { vm.eliminar(t); editando = null },
             onCerrar = { editando = null },
             onPasarAMeses = { meses: Int, primerMes: java.time.YearMonth -> vm.pasarAMeses(t, meses, primerMes); editando = null }
-                .takeIf { t.id != 0L && t.tipo == Tipos.GASTO && t.fuente != Meses.FUENTE && credito.any { it.nombre == t.tarjeta } },
+                .takeIf { t.id != 0L && t.enPesos && t.tipo == Tipos.GASTO && t.fuente != Meses.FUENTE && credito.any { it.nombre == t.tarjeta } },
             onQuitarMeses = { vm.quitarMeses(t); editando = null },
             buscarDuplicados = (suspend { vm.posiblesDuplicados(t) }).takeIf { t.id != 0L && t.fuente != Meses.FUENTE },
             onDuplicadoDe = { conservar -> vm.marcarDuplicado(t, conservar); editando = null },
             onCompartir = { compartiendo = t; editando = null }
-                .takeIf { grupos != null && t.id != 0L && t.tipo == Tipos.GASTO },
+                .takeIf { grupos != null && t.id != 0L && t.enPesos && t.tipo == Tipos.GASTO },
             enGrupo = grupos?.deTransaccion(t.id)?.let { x ->
                 "En ${grupos.grupos.firstOrNull { it.id == x.grupoId }?.nombre ?: "un split"} · tu parte ${dinero(t.mio)}"
             },
@@ -280,7 +281,7 @@ private fun AvisoUbicacion(ubicacionConcedida: Boolean, onListo: (Boolean) -> Un
 }
 
 /** En gastos cuenta solo tu parte de lo compartido en grupos. */
-private fun List<Transaccion>.total(tipo: String) = filter { it.tipo == tipo }.sumOf { if (tipo == Tipos.GASTO) it.mio else it.monto }
+private fun List<Transaccion>.total(tipo: String) = filter { it.tipo == tipo }.sumOf { if (tipo == Tipos.GASTO) it.mio else it.pesos }
 
 @Composable
 private fun Total(lista: List<Transaccion>, onTope: (com.misfinanzas.Topes.Tope) -> Unit) {
@@ -398,7 +399,7 @@ private fun FilaTransaccion(t: Transaccion, onClick: () -> Unit) {
                     t.fuente == "manual" -> "${t.tarjeta} · ${hora(t.fecha)} · manual"
                     t.fuente == "estado" -> "${t.tarjeta} · estado de cuenta"
                     else -> "${t.tarjeta} · ${hora(t.fecha)}"
-                } + (t.miParte?.let { " · tu parte ${dinero(it)}" } ?: ""),
+                } + (t.miParte?.let { " · tu parte ${dinero(it)}" } ?: "") + (if (t.enPesos) "" else " · falta el monto en pesos"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
@@ -407,9 +408,9 @@ private fun FilaTransaccion(t: Transaccion, onClick: () -> Unit) {
         }
         Spacer(Modifier.width(12.dp))
         when (t.tipo) {
-            Tipos.INGRESO -> Text("+${dinero(t.monto)}", style = MaterialTheme.typography.titleSmall, color = Ingreso)
-            Tipos.TRANSFERENCIA, Tipos.MSI -> Text(dinero(t.monto), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> Text(dinero(t.monto), style = MaterialTheme.typography.titleSmall)
+            Tipos.INGRESO -> Text("+${dinero(t)}", style = MaterialTheme.typography.titleSmall, color = Ingreso)
+            Tipos.TRANSFERENCIA, Tipos.MSI -> Text(dinero(t), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> Text(dinero(t), style = MaterialTheme.typography.titleSmall)
         }
     }
 }

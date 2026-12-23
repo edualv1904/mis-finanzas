@@ -74,6 +74,15 @@ class ParsersTest {
         fun destino(titulo: String, texto: String) = Ruido.destino(titulo, texto)
         assertEquals(Ruido.Destino.DESCARTAR, destino("RappiCard:", "Para validar tu compra ingresa el código: 123456"))
         listOf(
+            "123456 es tu código de verificación", "Tu clave dinámica es 123456", "Código: 123 456", "Tu registro fue exitoso. Código 123456",
+            "Tu código para autorizar la compra por \$500.00 en LUNA es 123456", "Recibiste un código: 1234", "Tu CVV dinámico es 123",
+            "Ingresa 123456 para continuar", "Tu NIP temporal es 1234",
+        ).forEach { assertEquals(it, Ruido.Destino.DESCARTAR, destino("Banco", it)) }
+        listOf(
+            "Compra aprobada por \$500.00. Código de autorización 123456", "Enviaste \$200.00. Clave de rastreo 12345678",
+            "Recibiste una transferencia SPEI de \$300.00, referencia 1234567",
+        ).forEach { assertEquals(it, Ruido.Destino.REVISAR, destino("Banco", it)) }
+        listOf(
             "Recibimos tu pago por \$1,200.00" to "¡Muchas gracias! Con tu pago a tiempo mantienes un buen historial.",
             "Recibiste un abono en tu tarjeta" to "Tienes un abono a tu tarjeta *4321 de \$1,300.00. Esta información te ayuda.",
             "RappiCard" to "Tu pago de \$1,400.00 a tu Rappicard fue exitoso 🎉.",
@@ -258,9 +267,16 @@ class ParsersTest {
             "PAYPAL GOOGLEGOOGLEONE" to "Servicios",
             "Google YouTubePremium" to "Entretenimiento",
             "SUPERCENTER CENTRO" to "Súper",
-            "PAYPAL *TIKTOK SHOP" to "Otros",
+            "PAYPAL *TIKTOK SHOP" to "Compras",
             "GASOL SERVICIO CENTRO" to "Gasolina",
             "AUTOPISTA CENTRO" to "Transporte",
+            "SUPERBOLETOSMEX COM" to "Entretenimiento",
+            "OXXO GAS" to "Gasolina",
+            "CAFE AEROGAS" to "Comida",
+            "7ELEVEN T1234" to "Súper",
+            "SERV ARCO CENTRO" to "Gasolina",
+            "CLIP MX*REST LUNA" to "Comida",
+            "MC DONALD S CENTRO" to "Comida",
             "Mercado Pago (comercio no especificado)" to "Otros",
             "COMERCIO DESCONOCIDO" to "Otros",
         )

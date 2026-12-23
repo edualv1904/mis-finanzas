@@ -3,6 +3,7 @@ package com.misfinanzas
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.misfinanzas.data.FinanzasDb
 import com.misfinanzas.data.NotificacionCruda
 import com.misfinanzas.data.TarjetaConfig
@@ -19,13 +20,25 @@ import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.ZoneId
 
+/** Si estabas viendo otro mes a propósito, ahí te quedas. */
+internal fun mesAlVolver(viendo: YearMonth, antes: YearMonth, hoy: YearMonth) = if (viendo == antes) hoy else viendo
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
-    private val dao = FinanzasDb.get(app).dao()
+    private val db = FinanzasDb.get(app)
+    private val dao = db.dao()
     private val zona = ZoneId.systemDefault()
 
     private val _mes = MutableStateFlow(YearMonth.now())
     val mes: StateFlow<YearMonth> = _mes.asStateFlow()
+    private var mesDeHoy = YearMonth.now()
+
+    /** Al regresar a la app: si cambió el mes mientras seguía abierta y veías el actual, pasa al nuevo. */
+    fun alVolver() {
+        val hoy = YearMonth.now()
+        _mes.value = mesAlVolver(_mes.value, mesDeHoy, hoy)
+        mesDeHoy = hoy
+    }
 
     val transacciones: StateFlow<List<Transaccion>> = _mes
         .flatMapLatest { m ->
@@ -55,6 +68,14 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
 
     fun etiquetar(n: NotificacionCruda, etiqueta: String?) = viewModelScope.launch { dao.etiquetarCruda(n.id, etiqueta) }
 
+    suspend fun borradorDeAviso(n: NotificacionCruda, tipo: String) = Registro.borrador(getApplication(), n, tipo)
+
+    fun registrarAviso(n: NotificacionCruda, t: Transaccion, categoriaCambio: Boolean) =
+        viewModelScope.launch { Registro.registrarAviso(getApplication(), n, t, categoriaCambio) }
+
+    fun avisoYaRegistrado(n: NotificacionCruda, tipo: String) =
+        viewModelScope.launch { Registro.avisoYaRegistrado(getApplication(), n, tipo) }
+
     fun borrarIgnoradas() = viewModelScope.launch { dao.borrarCrudasIgnoradas() }
 
     val tarjetasConfig: StateFlow<List<TarjetaConfig>> = dao.observarTarjetasConfig()
@@ -63,9 +84,9 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     val primeraFecha: StateFlow<Long?> = dao.observarPrimeraFecha()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Movimientos de los últimos 3 meses: alcanzan para calcular los periodos de todas las tarjetas. */
+    /** Movimientos de los últimos 14 meses: alcanzan para los 12 cortes que se pueden ver hacia atrás en Tarjetas. */
     val recientes: StateFlow<List<Transaccion>> = dao.observarRango(
-        desde = YearMonth.now().minusMonths(3).atDay(1).atStartOfDay(zona).toInstant().toEpochMilli(),
+        desde = YearMonth.now().minusMonths(14).atDay(1).atStartOfDay(zona).toInstant().toEpochMilli(),
         hasta = Long.MAX_VALUE,
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -136,27 +157,24 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     fun cambiarMontoCobro(c: com.misfinanzas.data.Cobro, monto: Double) = viewModelScope.launch { dao.cambiarMontoCobro(c.id, monto) }
 
     fun terminarAcuerdo(a: com.misfinanzas.data.Acuerdo) = viewModelScope.launch {
-        dao.actualizarAcuerdo(a.copy(activo = false))
-        dao.borrarCobrosPendientes(a.id)
+        db.withTransaction {
+            dao.actualizarAcuerdo(a.copy(activo = false))
+            dao.borrarCobrosPendientes(a.id)
+        }
     }
 
     fun borrarAcuerdo(a: com.misfinanzas.data.Acuerdo) = viewModelScope.launch {
-        dao.borrarCobros(a.id)
-        dao.borrarAcuerdo(a.id)
+        db.withTransaction {
+            dao.borrarCobros(a.id)
+            dao.borrarAcuerdo(a.id)
+        }
     }
 
     // ---------- Personas ----------
 
     /** Cambia el nombre en todo lo de esa persona (también sirve para unir "Anabel" con "Ana"). */
     fun renombrarPersona(p: Personas.Perfil, nombre: String) = viewModelScope.launch {
-        dao.renombrarAcuerdos(p.acuerdos.map { it.id }, nombre)
-        dao.renombrarDeudas(p.deudas.map { it.id }, nombre)
-        val enGrupos = miembros.value.filter { Personas.clave(it.persona) == p.clave }
-        dao.renombrarMiembros(enGrupos.map { it.id }, nombre)
-        for (viejo in enGrupos.map { it.persona }.distinct()) {
-            dao.renombrarPagador(viejo, nombre)
-            dao.renombrarEnPartes(viejo, nombre)
-        }
+        Personas.renombrar(getApplication(), p, nombre)
     }
 
     // ---------- Grupos ----------
@@ -216,8 +234,10 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     fun editarDeuda(d: com.misfinanzas.data.Deuda) = viewModelScope.launch { dao.actualizarDeuda(d) }
 
     fun borrarDeuda(d: com.misfinanzas.data.Deuda) = viewModelScope.launch {
-        dao.borrarMovsDe(d.id)
-        dao.borrarDeuda(d.id)
+        db.withTransaction {
+            dao.borrarMovsDe(d.id)
+            dao.borrarDeuda(d.id)
+        }
     }
 
     fun anotarEnDeuda(m: com.misfinanzas.data.DeudaMov) = viewModelScope.launch { dao.insertarDeudaMov(m) }

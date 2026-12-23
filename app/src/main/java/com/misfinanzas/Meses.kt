@@ -52,8 +52,8 @@ object Meses {
         zona: ZoneId = ZoneId.systemDefault(),
     ): List<Transaccion> {
         val fechas = fechas(primerMes, meses, diaCorte, diaLimite, zona)
-        // Si de la compra solo te toca una parte (p. ej. 0: la paga otro), cada mensualidad lleva la misma proporción.
-        val proporcion = compra.miParte?.let { if (compra.monto > 0) it / compra.monto else 0.0 }
+        // Si de la compra solo te toca una parte (p. ej. 0: la paga otro), también se reparte sin perder centavos.
+        val partes = compra.miParte?.let { montos(it, meses) }
         return montos(compra.monto, meses).mapIndexed { k, monto ->
             Transaccion(
                 monto = monto,
@@ -66,7 +66,7 @@ object Meses {
                 claveUnica = prefijo(compra.id) + (k + 1),
                 nota = "${k + 1} de $meses",
                 tipo = Tipos.GASTO,
-                miParte = proporcion?.let { Math.round(monto * it * 100) / 100.0 },
+                miParte = partes?.get(k),
             )
         }
     }

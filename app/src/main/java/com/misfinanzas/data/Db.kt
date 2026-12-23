@@ -58,8 +58,12 @@ data class Transaccion(
      */
     val miParte: Double? = null,
 ) {
+    /** Wallet avisa en dólares lo que se cobra en dólares: hasta saber cuánto fue en pesos, no suma. */
+    val enPesos get() = moneda == "MXN"
+    /** [monto] para sumar. */
+    val pesos get() = if (enPesos) monto else 0.0
     /** Lo que de verdad gastaste tú. */
-    val mio get() = miParte ?: monto
+    val mio get() = if (enPesos) miParte ?: monto else 0.0
 }
 
 /** Recuerda la categoría que elegiste para cada comercio. */
@@ -232,7 +236,7 @@ interface TransaccionDao {
     @Query("SELECT * FROM transacciones WHERE fecha >= :desde AND fecha < :hasta ORDER BY fecha DESC")
     fun observarRango(desde: Long, hasta: Long): Flow<List<Transaccion>>
 
-    @Query("SELECT COALESCE(SUM(COALESCE(miParte, monto)), 0) FROM transacciones WHERE tipo = 'gasto' AND fecha >= :desde AND fecha < :hasta")
+    @Query("SELECT COALESCE(SUM(COALESCE(miParte, monto)), 0) FROM transacciones WHERE tipo = 'gasto' AND moneda = 'MXN' AND fecha >= :desde AND fecha < :hasta")
     suspend fun sumaGastos(desde: Long, hasta: Long): Double
 
     @Query("SELECT * FROM transacciones WHERE tipo = 'gasto' AND fecha >= :desde AND fecha < :hasta")
@@ -246,7 +250,7 @@ interface TransaccionDao {
     suspend fun cambiarCategoria(ids: List<Long>, categoria: String)
 
     /** Igual que [sumaGastos] pero se vuelve a emitir cada vez que cambian los movimientos. */
-    @Query("SELECT COALESCE(SUM(COALESCE(miParte, monto)), 0) FROM transacciones WHERE tipo = 'gasto' AND fecha >= :desde AND fecha < :hasta")
+    @Query("SELECT COALESCE(SUM(COALESCE(miParte, monto)), 0) FROM transacciones WHERE tipo = 'gasto' AND moneda = 'MXN' AND fecha >= :desde AND fecha < :hasta")
     fun observarSumaGastos(desde: Long, hasta: Long): Flow<Double>
 
     @Query(
@@ -265,8 +269,22 @@ interface TransaccionDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun descartarClave(c: ClaveDescartada)
 
+    @Query("SELECT COUNT(*) FROM transacciones")
+    suspend fun cuantos(): Int
+
+    /** Del movimiento más reciente, sin contar las mensualidades (hay de meses futuros). */
+    @Query("SELECT MAX(fecha) FROM transacciones WHERE fuente != 'msi'")
+    suspend fun ultimaFechaReal(): Long?
+
     @Query("SELECT * FROM transacciones WHERE id = :id")
     suspend fun porId(id: Long): Transaccion?
+
+    /** El movimiento que salió de ese aviso; [sinHora] es la llave vieja, que solo vale si es de esa [fecha]. */
+    @Query(
+        """SELECT * FROM transacciones WHERE claveUnica = :clave OR claveVinculada = :clave
+           OR ((claveUnica = :sinHora OR claveVinculada = :sinHora) AND ABS(fecha - :fecha) < 600000) LIMIT 1"""
+    )
+    suspend fun deAviso(clave: String, sinHora: String, fecha: Long): Transaccion?
 
     @Query("SELECT * FROM transacciones WHERE claveUnica = :clave")
     suspend fun porClave(clave: String): Transaccion?
@@ -304,10 +322,10 @@ interface TransaccionDao {
     @Query(
         """SELECT * FROM transacciones
            WHERE fuente != :fuente AND fuente NOT IN ('manual', 'msi') AND claveVinculada IS NULL
-             AND ABS(monto - :monto) < 0.005 AND fecha BETWEEN :desde AND :hasta
+             AND moneda = :moneda AND ABS(monto - :monto) < 0.005 AND fecha BETWEEN :desde AND :hasta
            ORDER BY ABS(fecha - (:desde + :hasta) / 2)"""
     )
-    suspend fun candidatasGemelas(monto: Double, desde: Long, hasta: Long, fuente: String): List<Transaccion>
+    suspend fun candidatasGemelas(monto: Double, moneda: String, desde: Long, hasta: Long, fuente: String): List<Transaccion>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertar(t: Transaccion): Long
@@ -327,6 +345,15 @@ interface TransaccionDao {
 
     @Upsert
     suspend fun guardarCategoria(c: CategoriaComercio)
+
+    /** El mismo cargo avisado en otra moneda (Wallet en dólares, el banco en pesos). */
+    @Query(
+        """SELECT * FROM transacciones
+           WHERE fuente != :fuente AND fuente NOT IN ('manual', 'msi') AND claveVinculada IS NULL AND tipo = 'gasto'
+             AND moneda != :moneda AND fecha BETWEEN :desde AND :hasta
+           ORDER BY ABS(fecha - (:desde + :hasta) / 2)"""
+    )
+    suspend fun candidatasOtraMoneda(moneda: String, desde: Long, hasta: Long, fuente: String): List<Transaccion>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun guardarCruda(n: NotificacionCruda)
@@ -468,6 +495,27 @@ interface TransaccionDao {
     @Query("DELETE FROM grupo_miembros WHERE grupoId = :grupoId")
     suspend fun borrarMiembros(grupoId: Long)
 
+    // ---------- Lo que está ligado a un movimiento (split, cobro, deuda) ----------
+
+    @Query("SELECT * FROM grupo_gastos WHERE transaccionId = :id LIMIT 1")
+    suspend fun gastoDeMovimiento(id: Long): GrupoGasto?
+
+    @Query("SELECT * FROM grupo_gastos WHERE id = :id")
+    suspend fun grupoGastoPorId(id: Long): GrupoGasto?
+
+    @Query("SELECT * FROM grupo_partes WHERE gastoId = :gastoId ORDER BY id")
+    suspend fun partesDe(gastoId: Long): List<GrupoParte>
+
+    /** [nuevo] null = se queda sin liga (el movimiento ya no existe). */
+    @Query("UPDATE grupo_gastos SET transaccionId = :nuevo WHERE transaccionId = :viejo")
+    suspend fun religarSplit(viejo: Long, nuevo: Long?)
+
+    @Query("UPDATE cobros SET abonoId = :nuevo WHERE abonoId = :viejo")
+    suspend fun religarCobros(viejo: Long, nuevo: Long?)
+
+    @Query("UPDATE deuda_movs SET transaccionId = :nuevo WHERE transaccionId = :viejo")
+    suspend fun religarDeudas(viejo: Long, nuevo: Long?)
+
     @Query("SELECT * FROM grupo_gastos WHERE grupoId = :grupoId")
     suspend fun gastosDeGrupo(grupoId: Long): List<GrupoGasto>
 
@@ -489,7 +537,8 @@ interface TransaccionDao {
     @Query("UPDATE transacciones SET miParte = :miParte WHERE id = :id")
     suspend fun ponerMiParte(id: Long, miParte: Double?)
 
-    @Query("UPDATE grupo_miembros SET persona = :nombre WHERE id IN (:ids)")
+    /** REPLACE: si los dos ya estaban en el mismo split, queda uno solo (el índice no deja repetirlos). */
+    @Query("UPDATE OR REPLACE grupo_miembros SET persona = :nombre WHERE id IN (:ids)")
     suspend fun renombrarMiembros(ids: List<Long>, nombre: String)
 
     @Query("UPDATE grupo_gastos SET pago = :nombre WHERE pago = :viejo")
@@ -559,26 +608,35 @@ interface TransaccionDao {
     @Query("SELECT MIN(fecha) FROM transacciones")
     fun observarPrimeraFecha(): Flow<Long?>
 
-    @Query("SELECT COALESCE(SUM(monto), 0) FROM transacciones WHERE tipo = 'gasto' AND tarjeta = :tarjeta AND fecha >= :desde AND fecha < :hasta")
+    @Query("SELECT COALESCE(SUM(monto), 0) FROM transacciones WHERE tipo = 'gasto' AND moneda = 'MXN' AND tarjeta = :tarjeta AND fecha >= :desde AND fecha < :hasta")
     suspend fun sumaGastosTarjeta(tarjeta: String, desde: Long, hasta: Long): Double
 
     @Query("SELECT DISTINCT tarjeta FROM transacciones ORDER BY tarjeta")
     fun observarTarjetas(): Flow<List<String>>
 }
 
-@Database(entities = [Transaccion::class, CategoriaComercio::class, NotificacionCruda::class, Nota::class, TarjetaConfig::class, ClaveDescartada::class, Acuerdo::class, Cobro::class, Deuda::class, DeudaMov::class, Grupo::class, GrupoMiembro::class, GrupoGasto::class, GrupoParte::class], version = 14, exportSchema = false)
+@Database(entities = [Transaccion::class, CategoriaComercio::class, NotificacionCruda::class, Nota::class, TarjetaConfig::class, ClaveDescartada::class, Acuerdo::class, Cobro::class, Deuda::class, DeudaMov::class, Grupo::class, GrupoMiembro::class, GrupoGasto::class, GrupoParte::class], version = FinanzasDb.VERSION, exportSchema = false)
 abstract class FinanzasDb : RoomDatabase() {
     abstract fun dao(): TransaccionDao
 
     companion object {
         @Volatile private var instancia: FinanzasDb? = null
 
+        /** Solo para pruebas: usar una base en memoria. */
+        @androidx.annotation.VisibleForTesting
+        internal fun usar(db: FinanzasDb?) { instancia = db }
+
         fun get(context: Context): FinanzasDb =
             instancia ?: synchronized(this) {
-                instancia ?: Room.databaseBuilder(
-                    context.applicationContext, FinanzasDb::class.java, "finanzas.db"
-                ).addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4, MIGRACION_4_5, MIGRACION_5_6, MIGRACION_6_7, MIGRACION_7_8, MIGRACION_8_9, MIGRACION_9_10, MIGRACION_10_11, MIGRACION_11_12, MIGRACION_12_13, MIGRACION_13_14).build().also { instancia = it }
+                instancia ?: abrir(context, "finanzas.db").also { instancia = it }
             }
+
+        /** Versión de la base; un respaldo hecho con una mayor no se puede leer. */
+        const val VERSION = 14
+
+        /** Abre (y actualiza si es vieja) la base [nombre]. Aparte de [get] solo la usa Restaurar. */
+        internal fun abrir(context: Context, nombre: String): FinanzasDb =
+            Room.databaseBuilder(context.applicationContext, FinanzasDb::class.java, nombre).addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4, MIGRACION_4_5, MIGRACION_5_6, MIGRACION_6_7, MIGRACION_7_8, MIGRACION_8_9, MIGRACION_9_10, MIGRACION_10_11, MIGRACION_11_12, MIGRACION_12_13, MIGRACION_13_14).build()
     }
 }
 

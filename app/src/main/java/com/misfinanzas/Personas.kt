@@ -1,9 +1,12 @@
 package com.misfinanzas
 
+import android.content.Context
+import androidx.room.withTransaction
 import com.misfinanzas.data.Acuerdo
 import com.misfinanzas.data.Cobro
 import com.misfinanzas.data.Deuda
 import com.misfinanzas.data.DeudaMov
+import com.misfinanzas.data.FinanzasDb
 import java.text.Normalizer
 import java.time.YearMonth
 
@@ -12,6 +15,31 @@ import java.time.YearMonth
  * de Spotify y lo que sea después). No guarda nada propio: "Ana", "ana" y "Ána" son la misma.
  */
 object Personas {
+
+    /** Cambia el nombre en todo lo de esa persona; si ya existe otra con ese nombre, quedan como una sola. */
+    suspend fun renombrar(ctx: Context, p: Perfil, nombre: String) {
+        // "Yo" es la marca interna de Grupos para ti.
+        if (clave(nombre) == clave(Grupos.YO)) return
+        val db = FinanzasDb.get(ctx)
+        val dao = db.dao()
+        db.withTransaction {
+            dao.renombrarAcuerdos(p.acuerdos.map { it.id }, nombre)
+            dao.renombrarDeudas(p.deudas.map { it.id }, nombre)
+            val enGrupos = dao.miembrosTodos().filter { clave(it.persona) == p.clave }
+            dao.renombrarMiembros(enGrupos.map { it.id }, nombre)
+            for (viejo in enGrupos.map { it.persona }.distinct()) {
+                dao.renombrarPagador(viejo, nombre)
+                dao.renombrarEnPartes(viejo, nombre)
+            }
+            // Si los dos estaban en el mismo gasto, sus partes se suman en una.
+            for ((gastoId, partes) in dao.partesTodas().groupBy { it.gastoId }) {
+                if (partes.count { it.persona == nombre } < 2) continue
+                val juntas = partes.groupBy { it.persona }.values.map { l -> l.first().copy(id = 0, monto = Grupos.centavos(l.sumOf { it.monto })) }
+                dao.borrarPartes(gastoId)
+                dao.insertarPartes(juntas)
+            }
+        }
+    }
 
     /** Renglón del historial de una persona. [recibido]: dinero que te llegó a ti (se pinta verde). */
     data class Renglon(

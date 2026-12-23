@@ -1,0 +1,291 @@
+package com.misfinanzas
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.misfinanzas.data.FinanzasDb
+import com.misfinanzas.data.Grupo
+import com.misfinanzas.data.GrupoGasto
+import com.misfinanzas.data.GrupoMiembro
+import com.misfinanzas.data.NotificacionCruda
+import com.misfinanzas.data.Transaccion
+import com.misfinanzas.data.TransaccionDao
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.time.YearMonth
+
+/** Lo que escribe en la base, con Room en memoria. Datos inventados. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class RegistroTest {
+    private lateinit var ctx: Context
+    private lateinit var db: FinanzasDb
+    private lateinit var dao: TransaccionDao
+    private val t0 = 1_795_000_000_000L
+    private val hora = 3_600_000L
+
+    @Before
+    fun abrir() {
+        ctx = ApplicationProvider.getApplicationContext()
+        db = Room.inMemoryDatabaseBuilder(ctx, FinanzasDb::class.java).build()
+        FinanzasDb.usar(db)
+        dao = db.dao()
+    }
+
+    @After
+    fun cerrar() {
+        FinanzasDb.usar(null)
+        db.close()
+    }
+
+    private suspend fun todas() = dao.gastosRango(0, Long.MAX_VALUE) + dao.observarMovs()
+    private suspend fun TransaccionDao.observarMovs(): List<Transaccion> =
+        (1L..200L).mapNotNull { porId(it) }.filter { it.tipo != Tipos.GASTO }
+    private suspend fun gastado() = dao.sumaGastos(0, Long.MAX_VALUE)
+    private suspend fun pago(p: Pago, fuente: String, fecha: Long, clave: String) = Registro.registrarPago(ctx, p, fuente, fecha, clave)
+    private suspend fun compra(monto: Double, comercio: String = "TIENDA LUNA", tarjeta: String = Tarjetas.NU, tipo: String = Tipos.GASTO, clave: String? = null, nota: String = ""): Transaccion {
+        val id = dao.insertar(Transaccion(monto = monto, comercio = comercio, tarjeta = tarjeta, fecha = t0, categoria = "Otros", fuente = "nu", claveUnica = clave, tipo = tipo, nota = nota))
+        return dao.porId(id)!!
+    }
+
+    private suspend fun split(t: Transaccion, partes: Map<String, Double>): Long {
+        val g = dao.insertarGrupo(Grupo(nombre = "Viaje"))
+        dao.insertarMiembros(partes.keys.filter { it != Grupos.YO }.map { GrupoMiembro(grupoId = g, persona = it) })
+        Grupos.guardarGasto(ctx, GrupoGasto(grupoId = g, fecha = t0, concepto = "Cena", monto = t.monto, pago = Grupos.YO, tipo = Grupos.GASTO, transaccionId = t.id), partes)
+        return g
+    }
+
+    private fun importar(json: String) = File(ctx.filesDir, "importar.json").writeText(json)
+
+    @Test
+    fun loEliminadoNoRegresa() = runBlocking {
+        for ((fuente, clave) in listOf("nu" to "nu|a|b|1", "wallet" to "wallet|k1")) {
+            val p = Pago("TIENDA LUNA", 50.0, Tarjetas.NU)
+            assertEquals(Registro.Resultado.NUEVO, pago(p, fuente, t0, clave))
+            Registro.eliminar(ctx, dao.porClave(clave)!!)
+            assertEquals(Registro.Resultado.REPETIDO, pago(p, fuente, t0, clave))
+        }
+        assertEquals(0.0, gastado(), 0.001)
+    }
+
+    /** Los de "por revisar" se vuelven a leer en cada arranque, y los primeros tienen la llave sin hora. */
+    @Test
+    fun loEliminadoConLlaveViejaNoRegresa() = runBlocking {
+        val texto = "LUNA usó $50.00 para pre-autorizar una compra con tu RappiCard digital."
+        dao.guardarCruda(NotificacionCruda(paquete = "com.grability.rappi", titulo = "Compra", texto = texto, fecha = t0, etiqueta = "gasto"))
+        val id = dao.insertar(Transaccion(monto = 50.0, comercio = "LUNA", tarjeta = Tarjetas.RAPPICARD, fecha = t0, categoria = "Otros", fuente = "rappi", claveUnica = "rappi|Compra|$texto"))
+        Registro.eliminar(ctx, dao.porId(id)!!)
+        assertEquals(0, Registro.importarCrudasEtiquetadas(ctx))
+        assertEquals(0.0, gastado(), 0.001)
+    }
+
+    @Test
+    fun elCargoSinNombreTomaElDeWallet() = runBlocking {
+        pago(Pago("Cargo a cuenta *1234", 80.0, Tarjetas.BBVA_DEBITO, Tipos.TRANSFERENCIA), "bbva", t0, "bbva|c|1")
+        pago(Pago("PIZZERIA LUNA", 80.0, Tarjetas.BBVA_DEBITO), "wallet", t0 + 5_000, "wallet|k")
+        val t = todas().single()
+        assertEquals("PIZZERIA LUNA", t.comercio)
+        assertEquals("Comida", t.categoria)
+        assertEquals(Tipos.GASTO, t.tipo)
+    }
+
+    @Test
+    fun noSonGemelas() = runBlocking {
+        pago(Pago("Abono a cuenta *1234", 500.0, Tarjetas.BBVA_DEBITO, Tipos.INGRESO), "bbva", t0, "bbva|a|1")
+        pago(Pago("TIENDA LUNA", 500.0, Tarjetas.BBVA_DEBITO), "wallet", t0 + 60_000, "wallet|1")
+        assertEquals(2, todas().size)
+        pago(Pago("CAFE MEXICO", 100.0, Tarjetas.NU), "nu", t0, "nu|1|1")
+        pago(Pago("FARMACIA MEXICO", 100.0, Tarjetas.NU), "wallet", t0 + 26 * hora, "wallet|2")
+        assertEquals(4, todas().size)
+        pago(Pago("TIENDA SOL", 50.0, Tarjetas.NU, moneda = "USD"), "wallet", t0, "wallet|3")
+        pago(Pago("PAN", 50.0, Tarjetas.NU), "nu", t0 + 5_000, "nu|2|2")
+        assertEquals(6, todas().size)
+    }
+
+    @Test
+    fun mismoComercioEscritoDistintoSigueSiendoUno() = runBlocking {
+        pago(Pago("PASTELERIA LUNA", 100.0, Tarjetas.RAPPICARD), "rappi", t0, "rappi|1|1")
+        assertEquals(Registro.Resultado.FUSIONADO, pago(Pago("REST PASTELERIALUNA", 100.0, Tarjetas.RAPPICARD), "wallet", t0 + 26 * hora, "wallet|1"))
+    }
+
+    @Test
+    fun variasDeWalletPorRevisarEntranTodasUnaVez() = runBlocking {
+        for (i in 1..3) dao.guardarCruda(NotificacionCruda(paquete = "com.google.android.apps.walletnfcrel", titulo = "Tienda $i", texto = "MXN${i}0.00 con Nu", fecha = t0 + i * hora, etiqueta = "gasto"))
+        assertEquals(3, Registro.importarCrudasEtiquetadas(ctx))
+        assertEquals(0, Registro.importarCrudasEtiquetadas(ctx))
+    }
+
+    @Test
+    fun compraAMesesSiempreCuadra() = runBlocking {
+        val c = compra(3000.0)
+        split(c, mapOf(Grupos.YO to 1000.0, "Ana" to 1000.0, "Luis" to 1000.0))
+        Registro.pasarAMeses(ctx, dao.porId(c.id)!!, 3, YearMonth.of(2027, 1))
+        assertEquals(1000.0, gastado(), 0.001) // antes: 999.99
+        // Guardarla como "Gasto" no la cuenta doble.
+        Registro.guardar(ctx, dao.porId(c.id)!!.copy(tipo = Tipos.GASTO), false)
+        assertEquals(Tipos.MSI, dao.porId(c.id)!!.tipo)
+        assertEquals(1000.0, gastado(), 0.001)
+        // Cambia el monto: mensualidades, split y tu parte lo siguen.
+        Registro.guardar(ctx, dao.porId(c.id)!!.copy(monto = 3300.0), false)
+        assertEquals(3300.0, dao.mensualidadesDe(Meses.prefijo(c.id)).sumOf { it.monto }, 0.001)
+        assertEquals(1100.0, gastado(), 0.001)
+        // Se borra del split: otra vez es todo tuyo.
+        Grupos.borrarGasto(ctx, dao.gastoDeMovimiento(c.id)!!)
+        assertEquals(3300.0, gastado(), 0.001)
+        Registro.eliminar(ctx, dao.porId(c.id)!!)
+        assertEquals(0.0, gastado(), 0.001)
+    }
+
+    @Test
+    fun elSplitSigueAlMovimiento() = runBlocking {
+        val c = compra(900.0)
+        split(c, mapOf(Grupos.YO to 300.0, "Ana" to 200.0, "Luis" to 400.0))
+        Registro.guardar(ctx, c.copy(monto = 1000.0), false) // c trae miParte vieja (null): no debe pisar la buena
+        val g = dao.gastoDeMovimiento(c.id)!!
+        assertEquals(1000.0, g.monto, 0.001)
+        assertEquals(1000.0, dao.partesDe(g.id).sumOf { it.monto }, 0.001)
+        assertEquals(333.33, gastado(), 0.001)
+        Registro.eliminar(ctx, dao.porId(c.id)!!)
+        assertNull(dao.grupoGastoPorId(g.id)!!.transaccionId)
+    }
+
+    @Test
+    fun duplicadoConservaLoAgregado() = runBlocking {
+        val quitar = compra(900.0, nota = "Cena", clave = "nu|1")
+        split(quitar, mapOf(Grupos.YO to 300.0, "Ana" to 600.0))
+        dao.ponerUbicacion(quitar.id, 1.0, 2.0, "Calle 1")
+        val conservar = compra(900.0, clave = "nu|2")
+        Registro.marcarDuplicado(ctx, dao.porId(quitar.id)!!, conservar)
+        val t = todas().single()
+        assertEquals(conservar.id, t.id)
+        assertEquals(300.0, t.miParte!!, 0.001)
+        assertEquals("Cena", t.nota)
+        assertEquals("Calle 1", t.lugar)
+        assertEquals(conservar.id, dao.gruposGastosUnico().transaccionId)
+    }
+
+    private suspend fun TransaccionDao.gruposGastosUnico() = grupoGastosTodos().single()
+
+    @Test
+    fun juntarDosDelMismoSplit() = runBlocking {
+        split(compra(900.0), mapOf(Grupos.YO to 300.0, "Ana" to 200.0, "Anita" to 400.0))
+        Personas.renombrar(ctx, Personas.Perfil("Anita", emptyList(), emptyList(), emptyList(), emptyList()), "Ana")
+        assertEquals(listOf("Ana"), dao.miembrosTodos().map { it.persona })
+        assertEquals(mapOf(Grupos.YO to 300.0, "Ana" to 600.0), dao.partesTodas().associate { it.persona to it.monto })
+    }
+
+    @Test
+    fun archivoRotoSeAparta() = runBlocking {
+        importar("{\"nuevos\": [{}]}")
+        assertEquals(0, Registro.importarArchivo(ctx))
+        assertFalse(File(ctx.filesDir, "importar.json").exists())
+        assertTrue(File(ctx.filesDir, "importar.error.json").exists())
+        importar("{\"tarjetas\": []}")
+        assertEquals(0, Registro.importarArchivo(ctx))
+        assertFalse(File(ctx.filesDir, "importar.json").exists())
+    }
+
+    @Test
+    fun elEstadoLigaDevolucionesYAjustaMontos() = runBlocking {
+        val c = compra(2100.0, "CURSO LUNA", clave = "nu|c")
+        val rappi = compra(120.0, "JUEGO SOL", clave = "nu|j")
+        val json = """{"nuevos":[{"monto":1900.0,"moneda":"MXN","comercio":"Reembolso CURSO LUNA","tarjeta":"Nu","fecha":$t0,
+            "categoria":"Otros","fuente":"estado","clave":"estado|x","tipo":"ingreso"}],
+            "devoluciones":[{"compra":${c.id},"devolucionClave":"estado|x"}],"ajustarMonto":[{"id":${rappi.id},"monto":119.5}]}"""
+        repeat(2) { importar(json); Registro.importarArchivo(ctx) } // cargarlo dos veces no resta dos veces
+        assertEquals(200.0 + 119.5, gastado(), 0.001)
+        assertEquals(2100.0, dao.porId(c.id)!!.monto, 0.001)
+        assertEquals(Tipos.TRANSFERENCIA, dao.porClave("estado|x")!!.tipo)
+    }
+
+    @Test
+    fun losDolaresNoSumanHastaSaberLosPesos() = runBlocking {
+        val usd = Pago("LIBRO LUNA", 50.0, Tarjetas.RAPPICARD, moneda = "USD")
+        val mxn = Pago("LIBRO LUNA", 910.0, Tarjetas.RAPPICARD)
+        Registro.registrarPago(ctx, usd, "wallet", t0, "wallet|a")
+        assertEquals(0.0, gastado(), 0.001)
+        // Otra compra de 50 pesos no es la misma.
+        assertEquals(Registro.Resultado.NUEVO, Registro.registrarPago(ctx, Pago("CAFE SOL", 50.0, Tarjetas.RAPPICARD), "rappi", t0 + 1000, "rappi|b"))
+        assertEquals(Registro.Resultado.FUSIONADO, Registro.registrarPago(ctx, mxn, "rappi", t0 + 2000, "rappi|c"))
+        assertEquals(960.0, gastado(), 0.001)
+        assertEquals(2, dao.cuantos())
+        // En el orden contrario también se queda con los pesos.
+        Registro.registrarPago(ctx, mxn, "rappi", t0 + 9_000_000_000, "rappi|d")
+        assertEquals(Registro.Resultado.FUSIONADO, Registro.registrarPago(ctx, usd, "wallet", t0 + 9_000_001_000, "wallet|e"))
+        assertEquals(1870.0, dao.gastosRango(0, Long.MAX_VALUE).sumOf { it.mio }, 0.001)
+    }
+
+    @Test
+    fun elEstadoPoneLosPesosDeUnoEnDolares() = runBlocking {
+        Registro.registrarPago(ctx, Pago("LIBRO LUNA", 50.0, Tarjetas.NU, moneda = "USD"), "wallet", t0, "wallet|a")
+        importar("""{"ajustarMonto":[{"id":${dao.porClave("wallet|a")!!.id},"monto":910.0}]}""")
+        Registro.importarArchivo(ctx)
+        assertEquals(910.0, gastado(), 0.001)
+    }
+
+    @Test
+    fun unAvisoPorRevisarSeGuardaUnaSolaVez() = runBlocking {
+        dao.guardarCruda(NotificacionCruda(paquete = "com.nu.production", titulo = "Listo", texto = "Enviaste $350.00 a LUNA SOL desde tu cuenta", fecha = t0))
+        val n = dao.crudasTodas().single()
+        val b = Registro.borrador(ctx, n, Tipos.GASTO)
+        assertEquals(0L, b.id)
+        assertEquals("LUNA SOL", b.comercio)
+        assertEquals(350.0, b.monto, 0.001)
+        assertEquals("abrir el formulario no guarda nada", null, dao.crudasTodas().single().etiqueta)
+        Registro.registrarAviso(ctx, n, b.copy(monto = 340.0), recordarCategoria = false)
+        assertEquals("gasto", dao.crudasTodas().single().etiqueta)
+        assertEquals(340.0, gastado(), 0.001)
+        // Cuando la app aprenda a leerlo, no lo duplica.
+        assertEquals(Registro.Resultado.REPETIDO, Registro.registrarPago(ctx, Pago("LUNA SOL", 350.0, Tarjetas.NU), "nu", t0, Borrador.clave(n)))
+        // Deshacer y marcarlo otra vez abre el mismo movimiento.
+        dao.etiquetarCruda(n.id, null)
+        val otra = Registro.borrador(ctx, n, Tipos.TRANSFERENCIA)
+        assertEquals(340.0, otra.monto, 0.001)
+        Registro.registrarAviso(ctx, n, otra, recordarCategoria = false)
+        assertEquals(0.0, gastado(), 0.001)
+        assertEquals(1, dao.cuantos())
+    }
+
+    @Test
+    fun unAvisoDeAlgoQueYaEstabaNoSeRegistra() = runBlocking {
+        compra(350.0, "LUNA")
+        dao.guardarCruda(NotificacionCruda(paquete = "com.nu.production", titulo = "Listo", texto = "Enviaste $350.00 a LUNA SOL", fecha = t0))
+        val n = dao.crudasTodas().single()
+        assertEquals(1, Registro.posiblesDuplicados(ctx, Registro.borrador(ctx, n, Tipos.GASTO)).size)
+        Registro.avisoYaRegistrado(ctx, n, Tipos.GASTO)
+        assertEquals(Registro.Resultado.REPETIDO, Registro.registrarPago(ctx, Pago("LUNA SOL", 350.0, Tarjetas.NU), "nu", t0, Borrador.clave(n)))
+        assertEquals(350.0, gastado(), 0.001)
+    }
+
+    @Test
+    fun cambiaCategoriasYaAprobadas() = runBlocking {
+        val c = compra(80.0, "TIENDA LUNA")
+        importar("""{"categorias":[{"id":${c.id},"categoria":"Salud"}]}""")
+        Registro.importarArchivo(ctx)
+        assertEquals(c.copy(categoria = "Salud"), dao.porId(c.id))
+        importar("""{"categorias":[{"id":${c.id},"categoria":"Inventada"}]}""")
+        Registro.importarArchivo(ctx)
+        assertEquals("Salud", dao.porId(c.id)!!.categoria)
+    }
+
+    @Test
+    fun ligarUnGastoDeSplitCapturadoAMano() = runBlocking {
+        val c = compra(1500.14)
+        val g = dao.insertarGrupo(Grupo(nombre = "Viaje"))
+        Grupos.guardarGasto(ctx, GrupoGasto(grupoId = g, fecha = t0, concepto = "Súper", monto = 1500.15, pago = Grupos.YO, tipo = Grupos.GASTO), mapOf(Grupos.YO to 750.08, "Ana" to 750.07))
+        importar("""{"ligarSplit":[{"gasto":${dao.gruposGastosUnico().id},"movimiento":${c.id}}]}""")
+        Registro.importarArchivo(ctx)
+        assertEquals(750.07, gastado(), 0.001)
+        assertEquals(1500.14, dao.gruposGastosUnico().monto, 0.001)
+    }
+}

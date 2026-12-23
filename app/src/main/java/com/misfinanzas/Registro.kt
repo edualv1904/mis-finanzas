@@ -7,13 +7,17 @@ import androidx.glance.appwidget.updateAll
 import com.misfinanzas.data.CategoriaComercio
 import com.misfinanzas.data.ClaveDescartada
 import com.misfinanzas.data.FinanzasDb
+import com.misfinanzas.data.NotificacionCruda
 import com.misfinanzas.data.Transaccion
+import com.misfinanzas.data.TransaccionDao
 import com.misfinanzas.widget.FinanzasWidget
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
 import java.time.YearMonth
+import kotlin.math.abs
 
 /** Llaves que evitan registrar dos veces la misma notificación. */
 object Claves {
@@ -26,7 +30,8 @@ object Claves {
      * Sin [fecha] da la llave vieja (solo texto), que es la que tienen los movimientos anteriores.
      */
     fun de(fuenteId: String, sbnKey: String, titulo: String, texto: String, fecha: Long? = null) = when {
-        fuenteId == WalletParser.id -> "${WalletParser.id}|$sbnKey"
+        // Una de Wallet "por revisar" no guarda su key: se distingue por el texto y la hora, como las de los bancos.
+        fuenteId == WalletParser.id && sbnKey.isNotEmpty() -> "${WalletParser.id}|$sbnKey"
         fecha == null -> "$fuenteId|$titulo|$texto"
         else -> "$fuenteId|$titulo|$texto|$fecha"
     }
@@ -63,24 +68,37 @@ object Registro {
 
             val gemela = dao.candidatasGemelas(
                 monto = pago.monto,
+                moneda = pago.moneda,
                 desde = fecha - Gemelas.VENTANA_MS,
                 hasta = fecha + Gemelas.VENTANA_MS,
                 fuente = fuente,
-            ).firstOrNull { Gemelas.sonGemelas(it, pago.tarjeta, pago.comercio, fecha) }
+)
+                // Un depósito y una compra del mismo monto no son lo mismo.
+                .filter { (it.tipo == Tipos.INGRESO) == (pago.tipo == Tipos.INGRESO) }
+                .firstOrNull { Gemelas.sonGemelas(it, pago.tarjeta, pago.comercio, fecha) }
+                ?: gemelaEnOtraMoneda(dao, pago, fuente, fecha)
 
             if (gemela != null) {
-                dao.actualizar(
-                    gemela.copy(
+                // BBVA avisa "cargo a tu cuenta" sin decir dónde: si llegó primero, el nombre lo pone la otra.
+                val sinNombre = gemela.comercio.startsWith(BbvaParser.CARGO) && !pago.comercio.startsWith(BbvaParser.CARGO)
+                val pasarAPesos = !gemela.enPesos && pago.moneda == "MXN"
+                val junta = gemela.copy(
+                        monto = if (pasarAPesos) pago.monto else gemela.monto,
+                        moneda = if (pasarAPesos) pago.moneda else gemela.moneda,
+                        comercio = if (sinNombre) pago.comercio else gemela.comercio,
+                        categoria = if (sinNombre) categoriaPara(dao, pago.comercio) else gemela.categoria,
                         tarjeta = Gemelas.mejorTarjeta(gemela.tarjeta, pago.tarjeta),
                         tipo = Gemelas.mejorTipo(gemela.tipo, pago.tipo),
                         claveVinculada = clave,
-                    )
                 )
+                dao.actualizar(junta)
                 refrescarWidgets(ctx)
+                if (pasarAPesos) runCatching { Topes.revisar(ctx, junta) } // apenas ahora cuenta
+                    .onFailure { Log.w("Registro", "No pude revisar los topes", it) }
                 return Resultado.FUSIONADO
             }
 
-            val categoria = dao.categoriaDe(pago.comercio) ?: Categorias.adivinar(pago.comercio)
+            val categoria = categoriaPara(dao, pago.comercio)
             val nueva = Transaccion(
                 monto = pago.monto,
                 moneda = pago.moneda,
@@ -98,6 +116,17 @@ object Registro {
                 .onFailure { Log.w("Registro", "No pude revisar los topes", it) }
             Resultado.NUEVO
         }
+
+    private suspend fun gemelaEnOtraMoneda(dao: TransaccionDao, pago: Pago, fuente: String, fecha: Long): Transaccion? {
+        if (pago.tipo != Tipos.GASTO) return null
+        return dao.candidatasOtraMoneda(pago.moneda, fecha - Gemelas.CERCA_MS, fecha + Gemelas.CERCA_MS, fuente).firstOrNull {
+            (it.enPesos || pago.moneda == "MXN") &&
+                Gemelas.mismoBanco(it.tarjeta, pago.tarjeta) && Gemelas.mismoComercio(it.comercio, pago.comercio)
+        }
+    }
+
+    private suspend fun categoriaPara(dao: TransaccionDao, comercio: String) =
+        dao.categoriaDe(comercio) ?: Categorias.adivinar(comercio)
 
     /**
      * Registra las notificaciones que etiquetaste en la pantalla de recolección y que ahora sí
@@ -154,11 +183,24 @@ object Registro {
     /**
      * Carga movimientos preparados en la PC (herramientas/importar_estados.py --exportar), p. ej. de
      * estados de cuenta. El archivo se deja en files/importar.json y se borra al terminar. Las llaves
-     * únicas evitan duplicar si se carga dos veces.
+     * únicas evitan duplicar si se carga dos veces. Si el archivo viene mal se aparta como
+     * importar.error.json, para que no falle en cada arranque.
      */
     suspend fun importarArchivo(ctx: Context): Int {
         val archivo = File(ctx.filesDir, ARCHIVO_IMPORTAR)
         if (!archivo.exists()) return 0
+        return try {
+            cargarArchivo(ctx, archivo)
+        } catch (e: CancellationException) {
+            throw e // girar la pantalla cancela la carga: se reintenta al volver a abrir
+        } catch (e: Exception) {
+            Log.w("Registro", "No se pudo cargar $ARCHIVO_IMPORTAR", e)
+            archivo.renameTo(File(ctx.filesDir, ARCHIVO_ERROR))
+            0
+        }
+    }
+
+    private suspend fun cargarArchivo(ctx: Context, archivo: File): Int {
         val datos = JSONObject(archivo.readText())
         val db = FinanzasDb.get(ctx)
         val dao = db.dao()
@@ -177,9 +219,9 @@ object Registro {
                     ))
                 }
             }
-            val nuevos = datos.getJSONArray("nuevos")
-            for (i in 0 until nuevos.length()) {
-                val n = nuevos.getJSONObject(i)
+            val nuevos = datos.optJSONArray("nuevos")
+            for (i in 0 until (nuevos?.length() ?: 0)) {
+                val n = nuevos!!.getJSONObject(i)
                 val id = dao.insertar(
                     Transaccion(
                         monto = n.getDouble("monto"),
@@ -223,6 +265,14 @@ object Registro {
                 val r = recategorizar!!.getJSONObject(i)
                 dao.recategorizar(r.getLong("id"), r.getString("categoria"))
             }
+            // {"id": id, "categoria": "Salud"}: cambios que ya aprobaste (a diferencia de "recategorizar", no solo los de Otros).
+            val categorias = datos.optJSONArray("categorias")
+            for (i in 0 until (categorias?.length() ?: 0)) {
+                val c = categorias!!.getJSONObject(i)
+                val categoria = c.getString("categoria")
+                require(categoria in Categorias.todas) { "no existe la categoría $categoria" }
+                dao.cambiarCategoria(listOf(c.getLong("id")), categoria)
+            }
             // Arreglos preparados en la PC: {"conservar": id, "quitar": id}
             val duplicados = datos.optJSONArray("duplicados")
             for (i in 0 until (duplicados?.length() ?: 0)) {
@@ -230,6 +280,32 @@ object Registro {
                 val quitar = dao.porId(d.getLong("quitar")) ?: continue
                 val conservar = dao.porId(d.getLong("conservar")) ?: continue
                 marcarDuplicadoSinRefrescar(ctx, quitar, conservar)
+            }
+            // {"id": id, "monto": 99.5}: el banco cobró otro monto que el del aviso (preautorización, tipo de cambio).
+            val ajustar = datos.optJSONArray("ajustarMonto")
+            for (i in 0 until (ajustar?.length() ?: 0)) {
+                val a = ajustar!!.getJSONObject(i)
+                val t = dao.porId(a.getLong("id")) ?: continue
+                actualizarConLigas(dao, t, t.copy(monto = a.getDouble("monto"), moneda = "MXN"))
+            }
+            // {"compra": id, "devolucion": id} (o "compraClave" / "devolucionClave" si vienen en este archivo).
+            val devoluciones = datos.optJSONArray("devoluciones")
+            for (i in 0 until (devoluciones?.length() ?: 0)) {
+                val d = devoluciones!!.getJSONObject(i)
+                val compra = (if (d.has("compra")) dao.porId(d.getLong("compra")) else dao.porClave(d.getString("compraClave"))) ?: continue
+                val dev = (if (d.has("devolucion")) dao.porId(d.getLong("devolucion")) else dao.porClave(d.getString("devolucionClave"))) ?: continue
+                ligarDevolucion(dao, compra, dev)
+            }
+            // {"gasto": id en grupo_gastos, "movimiento": id}: un gasto de split capturado a mano que salió de tu tarjeta.
+            val ligarSplit = datos.optJSONArray("ligarSplit")
+            for (i in 0 until (ligarSplit?.length() ?: 0)) {
+                val l = ligarSplit!!.getJSONObject(i)
+                val g = dao.grupoGastoPorId(l.getLong("gasto")) ?: continue
+                val t = dao.porId(l.getLong("movimiento")) ?: continue
+                if (g.transaccionId != null || g.pago != Grupos.YO || dao.gastoDeMovimiento(t.id) != null) continue
+                dao.actualizarGrupoGasto(g.copy(transaccionId = t.id))
+                val parte = Grupos.seguirMovimiento(dao, t.id, t.monto)
+                dao.ponerMiParte(t.id, parte)
             }
             // {"id": id, "meses": 3, "primerMes": "2027-03"}
             val aMeses = datos.optJSONArray("aMeses")
@@ -243,9 +319,7 @@ object Registro {
             val borrar = datos.optJSONArray("borrar")
             for (i in 0 until (borrar?.length() ?: 0)) {
                 val t = dao.porId(borrar!!.getLong(i)) ?: continue
-                listOfNotNull(t.claveUnica, t.claveVinculada).forEach { dao.descartarClave(ClaveDescartada(it)) }
-                if (t.tipo == Tipos.MSI) dao.borrarMensualidades(Meses.prefijo(t.id))
-                dao.eliminar(t)
+                eliminarSinRefrescar(dao, t)
             }
         }
         archivo.delete()
@@ -255,25 +329,117 @@ object Registro {
     }
 
     private const val ARCHIVO_IMPORTAR = "importar.json"
+    private const val ARCHIVO_ERROR = "importar.error.json"
     private const val DIAS_IGNORADAS = 30
     private const val DEPURADAS = "crudas_depuradas_1"
 
-    suspend fun guardar(ctx: Context, t: Transaccion, recordarCategoria: Boolean) {
+    /** Para llenar el formulario de un aviso "por revisar": el movimiento que ya salió de él, o uno nuevo con lo que se entendió. */
+    suspend fun borrador(ctx: Context, n: NotificacionCruda, tipo: String): Transaccion {
         val dao = FinanzasDb.get(ctx).dao()
-        if (t.id == 0L) dao.insertar(t) else dao.actualizar(t)
-        // Si elegiste otra categoría, la recordamos para los siguientes pagos en ese comercio.
-        if (recordarCategoria) dao.guardarCategoria(CategoriaComercio(t.comercio, t.categoria))
+        val clave = Borrador.clave(n)
+        dao.deAviso(clave, clave.substringBeforeLast('|'), n.fecha)?.let { return if (it.tipo == Tipos.MSI) it else it.copy(tipo = tipo) }
+        val b = Borrador.de(n, tipo)
+        return b.copy(categoria = categoriaPara(dao, b.comercio))
+    }
+
+    /**
+     * Guarda el movimiento de un aviso "por revisar" y lo marca como revisado. Lleva la llave del aviso: cuando la app
+     * aprenda a leer ese formato no lo registra otra vez.
+     */
+    suspend fun registrarAviso(ctx: Context, n: NotificacionCruda, t: Transaccion, recordarCategoria: Boolean) {
+        val dao = FinanzasDb.get(ctx).dao()
+        val nuevo = t.id == 0L
+        guardar(ctx, t, recordarCategoria)
+        dao.etiquetarCruda(n.id, if (t.tipo == Tipos.MSI) Tipos.GASTO else t.tipo)
+        if (nuevo) runCatching { Topes.revisar(ctx, t) }.onFailure { Log.w("Registro", "No pude revisar los topes", it) }
+    }
+
+    /** Ese aviso es de un movimiento que ya tenías: se marca como revisado y no se registra otro. */
+    suspend fun avisoYaRegistrado(ctx: Context, n: NotificacionCruda, tipo: String) {
+        val db = FinanzasDb.get(ctx)
+        db.withTransaction {
+            db.dao().descartarClave(ClaveDescartada(Borrador.clave(n)))
+            db.dao().etiquetarCruda(n.id, tipo)
+        }
+    }
+
+    suspend fun guardar(ctx: Context, t: Transaccion, recordarCategoria: Boolean) {
+        val db = FinanzasDb.get(ctx)
+        val dao = db.dao()
+        db.withTransaction {
+            val antes = if (t.id == 0L) null else dao.porId(t.id)
+            when {
+                t.id == 0L -> dao.insertar(t)
+                antes != null -> actualizarConLigas(
+                    dao, antes,
+                    // El formulario pudo abrirse antes de que llegara el aviso del banco: las claves y tu parte son las de la base.
+                    t.copy(
+                        claveUnica = antes.claveUnica, claveVinculada = antes.claveVinculada, miParte = antes.miParte,
+                        // Una compra a meses solo deja de serlo con quitarMeses, y su mensualidad siempre es gasto.
+                        tipo = if (antes.tipo == Tipos.MSI || antes.fuente == Meses.FUENTE) antes.tipo else t.tipo,
+                    ),
+                )
+            }
+            // Si elegiste otra categoría, la recordamos para los siguientes pagos en ese comercio.
+            if (recordarCategoria) dao.guardarCategoria(CategoriaComercio(t.comercio, t.categoria))
+        }
         refrescarWidgets(ctx)
+    }
+
+    /** Guarda [t] y lleva el cambio a lo que depende de él: su gasto en un split y sus mensualidades. */
+    private suspend fun actualizarConLigas(dao: TransaccionDao, antes: Transaccion, t: Transaccion) {
+        val otroMonto = abs(antes.monto - t.monto) > 0.004
+        val miParte = when {
+            !otroMonto -> t.miParte
+            else -> Grupos.seguirMovimiento(dao, t.id, t.monto)
+                ?: t.miParte?.let { if (antes.monto > 0) Grupos.centavos(it * t.monto / antes.monto) else it }
+        }
+        val nuevo = t.copy(miParte = miParte)
+        dao.actualizar(nuevo)
+        if (nuevo.tipo != Tipos.MSI) return
+        if (otroMonto) repartirEnMensualidades(dao, nuevo)
+        if (antes.comercio != t.comercio || antes.categoria != t.categoria) dao.mensualidadesDe(Meses.prefijo(t.id)).forEach {
+            dao.actualizar(it.copy(comercio = t.comercio, categoria = t.categoria))
+        }
+    }
+
+    /** Vuelve a repartir el monto y tu parte de [compra] entre las mensualidades que ya tiene. */
+    internal suspend fun repartirEnMensualidades(dao: TransaccionDao, compra: Transaccion) {
+        val cuotas = dao.mensualidadesDe(Meses.prefijo(compra.id))
+        if (cuotas.isEmpty()) return
+        val montos = Meses.montos(compra.monto, cuotas.size)
+        val partes = compra.miParte?.let { Meses.montos(it, cuotas.size) }
+        cuotas.forEachIndexed { i, c -> dao.actualizar(c.copy(monto = montos[i], miParte = partes?.get(i))) }
+    }
+
+    /**
+     * Te regresaron (todo o parte de) [compra]: deja de contar en "Gastado" en la misma proporción y la
+     * devolución ya no suma como ingreso. El monto de la compra no cambia: es lo que cobró la tarjeta.
+     */
+    private suspend fun ligarDevolucion(dao: TransaccionDao, compra: Transaccion, devolucion: Transaccion) {
+        if (compra.tipo != Tipos.GASTO || devolucion.tipo != Tipos.INGRESO || compra.monto <= 0 || !compra.enPesos || !devolucion.enPesos) return
+        if (devolucion.monto > compra.monto + 0.01) return
+        dao.actualizar(compra.copy(miParte = Grupos.centavos((compra.mio * (1 - devolucion.monto / compra.monto)).coerceAtLeast(0.0))))
+        val nota = "Devolución de ${compra.comercio}"
+        dao.actualizar(devolucion.copy(tipo = Tipos.TRANSFERENCIA, nota = if (devolucion.nota.isBlank()) nota else "${devolucion.nota} · $nota"))
     }
 
     suspend fun eliminar(ctx: Context, t: Transaccion) {
         val db = FinanzasDb.get(ctx)
-        db.withTransaction {
-            // Si borras una compra a meses, sus mensualidades se van con ella.
-            if (t.tipo == Tipos.MSI) db.dao().borrarMensualidades(Meses.prefijo(t.id))
-            db.dao().eliminar(t)
-        }
+        db.withTransaction { eliminarSinRefrescar(db.dao(), t) }
         refrescarWidgets(ctx)
+    }
+
+    private suspend fun eliminarSinRefrescar(dao: TransaccionDao, t: Transaccion) {
+        // Si borras una compra a meses, sus mensualidades se van con ella.
+        if (t.tipo == Tipos.MSI) dao.borrarMensualidades(Meses.prefijo(t.id))
+        // Sus claves se recuerdan: si la notificación sigue visible o la app la reescribe, no regresa.
+        if (t.fuente != Meses.FUENTE) descartarClaves(dao, dao.porId(t.id) ?: t)
+        // Lo que estaba ligado se queda, sin liga: en el split ya se puede corregir el monto.
+        dao.religarSplit(t.id, null)
+        dao.religarCobros(t.id, null)
+        dao.religarDeudas(t.id, null)
+        dao.eliminar(t)
     }
 
     /**
@@ -287,16 +453,34 @@ object Registro {
 
     private suspend fun marcarDuplicadoSinRefrescar(ctx: Context, quitar: Transaccion, conservar: Transaccion) {
         val dao = FinanzasDb.get(ctx).dao()
-        listOfNotNull(quitar.claveUnica, quitar.claveVinculada).forEach { dao.descartarClave(ClaveDescartada(it)) }
-        if (conservar.categoria == "Otros" && quitar.categoria != "Otros") {
-            dao.actualizar(conservar.copy(categoria = quitar.categoria))
-        }
+        descartarClaves(dao, quitar)
+        // Lo que le habías agregado al que se va (split, nota, lugar) pasa al que se queda.
+        val lugar = if (conservar.lat != null) conservar else quitar
+        dao.actualizar(conservar.copy(
+            categoria = if (conservar.categoria == "Otros") quitar.categoria else conservar.categoria,
+            miParte = conservar.miParte ?: quitar.miParte,
+            nota = conservar.nota.ifBlank { quitar.nota },
+            lat = lugar.lat, lon = lugar.lon, lugar = lugar.lugar,
+        ))
+        dao.religarSplit(quitar.id, conservar.id.takeIf { dao.gastoDeMovimiento(it) == null })
+        dao.religarCobros(quitar.id, conservar.id)
+        dao.religarDeudas(quitar.id, conservar.id)
         if (quitar.tipo == Tipos.MSI) dao.borrarMensualidades(Meses.prefijo(quitar.id))
         dao.eliminar(quitar)
     }
 
+    private suspend fun descartarClaves(dao: TransaccionDao, t: Transaccion) =
+        listOfNotNull(t.claveUnica, t.claveVinculada).forEach {
+            dao.descartarClave(ClaveDescartada(it))
+            // Una llave vieja (sin hora) también se guarda con ella: así la busca la app si vuelve a leer ese aviso.
+            if (!it.startsWith("${WalletParser.id}|") && !it.endsWith("|${t.fecha}")) dao.descartarClave(ClaveDescartada("$it|${t.fecha}"))
+        }
+
     suspend fun posiblesDuplicados(ctx: Context, t: Transaccion): List<Transaccion> {
         val tresDias = 3 * 86_400_000L
+        // El de dólares no coincide en monto con su par en pesos: se busca por banco y comercio.
+        if (!t.enPesos) return FinanzasDb.get(ctx).dao().gastosRango(t.fecha - tresDias, t.fecha + tresDias)
+            .filter { it.id != t.id && it.enPesos && it.fuente != Meses.FUENTE && Gemelas.mismoBanco(it.tarjeta, t.tarjeta) && Gemelas.mismoComercio(it.comercio, t.comercio) }
         return FinanzasDb.get(ctx).dao()
             .posiblesDuplicados(t.id, t.monto, t.fecha, t.fecha - tresDias, t.fecha + tresDias)
             .filter { it.fuente != Meses.FUENTE }

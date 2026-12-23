@@ -100,7 +100,7 @@ fun PantallaMapa(vm: FinanzasViewModel, onVolver: () -> Unit) {
                     Marker(
                         state = MarkerState(LatLng(t.lat!!, t.lon!!)),
                         title = t.comercio,
-                        snippet = "${dinero(t.monto)} · ${textoDia(diaDe(t.fecha))}",
+                        snippet = "${dinero(t)} · ${textoDia(diaDe(t.fecha))}",
                         icon = BitmapDescriptorFactory.defaultMarker(Iconos.de(t.categoria).tono()),
                         onInfoWindowClick = { editando = t },
                     )
@@ -110,7 +110,7 @@ fun PantallaMapa(vm: FinanzasViewModel, onVolver: () -> Unit) {
                 if (gastos.isEmpty()) Text("Sin compras con ubicación este mes", style = MaterialTheme.typography.titleSmall)
                 else Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${gastos.size} ${if (gastos.size == 1) "compra" else "compras"} en persona", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    Text(dinero(gastos.sumOf { it.monto }), style = MaterialTheme.typography.titleMedium)
+                    Text(dinero(gastos.sumOf { it.pesos }), style = MaterialTheme.typography.titleMedium)
                 }
                 Detalle("Toca un pin para ver la compra. Las compras en línea no salen en el mapa.")
             }

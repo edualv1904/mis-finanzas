@@ -29,7 +29,15 @@ No está en la Play Store; se instala con ADB.
   no te sigue). Las compras en línea y suscripciones no se ubican. También puedes poner el lugar a mano.
 - Widget con lo gastado esta semana y hoy, y captura rápida de gastos a mano.
 - Respaldo semanal a tu Google Drive: cada sábado, solo en el WiFi de casa, sube una copia de la base a la
-  carpeta "Respaldos Mis Finanzas" y guarda las últimas 8 semanas. La app solo ve los archivos que ella crea.
+  carpeta "Respaldos Mis Finanzas", con tus ajustes incluidos. Conserva los últimos 8 y uno por mes (hasta 12). Si
+  pasan 14 días sin respaldo, avisa. La app solo ve los archivos que ella crea.
+- Restaurar un respaldo desde la app (Más → Respaldo en Drive): te enseña qué trae antes de aplicarlo y guarda
+  primero una copia de lo que tienes.
+- Aviso cuando sale tu estado de cuenta: con la notificación del banco (Nu, Mercado Pago) o, si el banco no
+  avisa, unos días después del corte.
+- Los avisos que la app no supo leer quedan "por revisar": al tocarlos se abre el formulario ya lleno, y te dice
+  si ese pago ya estaba registrado.
+- Lo que pagas en otra moneda no se suma hasta saber cuánto fue en pesos.
 - Las notificaciones que marcas "Ignorar" se borran solas a los 30 días.
 - **Personas**: lo que te deben y lo que debes, por persona, y en su perfil todo lo que tienes con ella
   (también los splits). Al dar de alta a alguien eliges de la gente que ya tienes (sugiere nombres parecidos
@@ -60,6 +68,8 @@ app/src/main/java/com/misfinanzas/
   Ciclos.kt           Fechas de corte / límite de pago
   EstadosTarjeta.kt   Monto del banco y lo abonado por corte
   Recordatorios.kt    Aviso de fecha límite de pago
+  AvisoEstado.kt      Aviso de "ya salió tu estado de cuenta"
+  Borrador.kt         Llena el formulario de un aviso por revisar
   Topes.kt            Topes de gasto mensuales
   Escucha.kt          Vigila y reconecta el lector de notificaciones
   Montos.kt           Comas y centavos al escribir dinero
@@ -67,6 +77,7 @@ app/src/main/java/com/misfinanzas/
   Ubicacion.kt        Ubicación de cada compra en persona + dirección escrita
   Ajustes.kt          Preferencias (huella, ocultar cantidades, modo oscuro, topes, orden de tarjetas)
   Respaldo.kt         Respaldo semanal a Google Drive (+ carpetas de los splits)
+  AjustesEnRespaldo.kt Los ajustes que viajan dentro del respaldo
   Cobros.kt           Lo que te deben (cobros y depósitos por confirmar)
   Deudas.kt           Lo que debes (libretas)
   Personas.kt         Perfiles por persona
@@ -76,7 +87,7 @@ app/src/main/java/com/misfinanzas/
   data/Db.kt          Base de datos (Room)
   ui/                 Pantallas (Tema.kt: colores y letras; Componentes.kt: botones, tarjetas y formularios comunes)
   widget/             Widgets (gastos de la semana y Split) + ventana de captura del split
-app/src/test/         Pruebas de los lectores y de las fechas
+app/src/test/         Pruebas (lectores, fechas, registro y restauración con Room en memoria)
 herramientas/         Scripts Python para estados de cuenta
 estados/              Tus PDFs y movimientos.csv   (NO se sube a git)
 respaldos/            Copias de tu base de datos   (NO se sube a git)
@@ -150,9 +161,9 @@ Sirve para cargar lo que no llegó por notificación. Requiere Python 3 con `pdf
 (`pip install pdfplumber`).
 
 ```bash
-# 1. Pon cada PDF en estados/<banco>/  (carpetas: rappi, nu, bbva, banamex, mercadopago)
+# 1. Pon cada PDF en estados/<banco>/ o estados/<año>/<banco>/  (carpetas: rappi, nu, bbva, banamex, mercadopago)
 #    Fíate del periodo impreso dentro del PDF, no del nombre del archivo.
-# 2. PDF → texto (solo procesa los que no tienen .txt)
+# 2. PDF → texto (solo los que no tienen .txt o cuyo PDF es más nuevo)
 python -I herramientas/pdf_a_texto.py estados
 # 3. Extraer y cuadrar contra los totales del banco → estados/movimientos.csv
 python -I herramientas/extraer_estados.py estados/
@@ -160,6 +171,7 @@ python -I herramientas/extraer_estados.py estados/
 adb exec-out run-as com.misfinanzas cat databases/finanzas.db > respaldos/finanzas.db
 adb exec-out run-as com.misfinanzas cat databases/finanzas.db-wal > respaldos/finanzas.db-wal
 python -I herramientas/importar_estados.py estados/movimientos.csv respaldos/finanzas.db
+#    Revisa la lista de montos por corregir y de devoluciones que encontró con su compra.
 # 5. Si todo se ve bien: generar el archivo y dejar que la app lo cargue al abrirse
 python -I herramientas/importar_estados.py estados/movimientos.csv respaldos/finanzas.db --exportar importar.json
 adb exec-in run-as com.misfinanzas sh -c 'cat > files/importar.tmp' < importar.json

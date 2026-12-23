@@ -19,6 +19,10 @@ private val fmtMes = DateTimeFormatter.ofPattern("MMMM yyyy", mx)
 fun dinero(monto: Double, mostrar: Boolean = !Ajustes.saldosOcultos): String =
     if (mostrar) moneda.format(monto) else OCULTO
 
+/** El monto de un movimiento; uno en otra moneda dice cuál ("USD 25.00"). */
+fun dinero(t: com.misfinanzas.data.Transaccion): String =
+    if (t.enPesos) dinero(t.monto) else if (Ajustes.saldosOcultos) OCULTO else "${t.moneda} ${"%,.2f".format(Locale.US, t.monto)}"
+
 /** En Split las cantidades siempre se ven: se enseña a los demás aunque lo tuyo esté oculto. */
 fun dineroSplit(monto: Double): String = dinero(monto, mostrar = true)
 

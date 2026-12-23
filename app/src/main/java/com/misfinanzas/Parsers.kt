@@ -56,7 +56,25 @@ object Ruido {
     enum class Destino { REVISAR, IGNORAR, DESCARTAR }
 
     /** "Para validar tu compra ingresa el código: 123456": nunca se guarda. */
-    private val codigo = Regex("""\b(?:c[oó]digo|token|nip|otp)\b\D{0,30}\d{4,8}\b""", RegexOption.IGNORE_CASE)
+    private val codigo = Regex(
+        """\b(?:c[oó]digo|token|nip|otp)\b(?:\D{0,30}|.{0,90}\b(?:es|son):?\s+)\d{4,8}\b""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+
+    /** Algo que ya pasó: si trae un código, es de autorización o de referencia. */
+    private val yaPaso = Regex(
+        """\b(?:pagaste|compraste|enviaste|transferiste|retiraste|depositaste|recibiste(?! un c[oó]digo)|aprobada|exitos[oa])(?!\p{L})""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Otras redacciones, solo si no parece un movimiento ("clave de rastreo" es de una transferencia). */
+    private val codigoAmplio = listOf(
+        """\b\d{4,8}\b\D{0,30}\b(?:c[oó]digo|clave|token|nip|pin|otp|contraseña)(?!\p{L})""",
+        """\b(?:clave(?! de rastreo| interbancaria)|contraseña|pin)\b\D{0,30}\d{4,8}\b""",
+        """\bc[oó]digo\b\D{0,30}\d{3}[ -]\d{3}\b""",
+        """\bcvv\b\D{0,20}\d{3,4}\b""",
+        """\b(?:usa|ingresa|escribe|teclea|captura)\b\D{0,20}\d{4,8}\b""",
+    ).map { Regex(it, RegexOption.IGNORE_CASE) } + codigo
 
     /** Pagos de tarjeta (ya entran como cargo a la cuenta BBVA) y compras que no se cobraron. */
     private val confirmaciones = listOf(
@@ -85,9 +103,10 @@ object Ruido {
     fun destino(titulo: String, texto: String): Destino {
         val todo = "$titulo\n$texto"
         return when {
-            codigo.containsMatchIn(todo) -> Destino.DESCARTAR
+            codigo.containsMatchIn(todo) && !yaPaso.containsMatchIn(todo) -> Destino.DESCARTAR
             confirmaciones.any { it.containsMatchIn(todo) } -> Destino.IGNORAR
             movimiento.containsMatchIn(todo) -> Destino.REVISAR
+            codigoAmplio.any { it.containsMatchIn(todo) } -> Destino.DESCARTAR
             publicidad.containsMatchIn(todo) -> Destino.IGNORAR
             else -> Destino.REVISAR
         }
@@ -184,6 +203,9 @@ object WalletParser : FuenteNotificacion {
  */
 object BbvaParser : FuenteNotificacion {
     override val id = "bbva"
+
+    /** Nombre provisional de un cargo que no dice en qué fue. */
+    const val CARGO = "Cargo a cuenta"
     override fun esDeEsta(paquete: String) = "bancomer" in paquete || "bbva" in paquete
 
     private val compra = Regex("""COMPRA\s+(?:CON\s+)?(TDC|TDD)\s+(?:\*?\d{4,5}\s+)?EN\s+(.+?)\s+\$\s?$MONTO""", RegexOption.IGNORE_CASE)
@@ -207,7 +229,7 @@ object BbvaParser : FuenteNotificacion {
         // El aviso de cargo no dice en qué fue; casi siempre son transferencias que haces tú.
         cargo.find(todo)?.let { m ->
             return Pago(
-                comercio = "Cargo a cuenta *${m.groupValues[1].takeLast(4)}",
+                comercio = "$CARGO *${m.groupValues[1].takeLast(4)}",
                 monto = monto(m.groupValues[2]) ?: return null,
                 tarjeta = Tarjetas.BBVA_DEBITO,
                 tipo = Tipos.TRANSFERENCIA,
@@ -349,10 +371,12 @@ object Gemelas {
         mismoBanco(a.tarjeta, tarjeta) &&
             (abs(a.fecha - fecha) <= CERCA_MS || mismoComercio(a.comercio, comercio))
 
-    /** Prefijos de procesadores de pago que no dicen nada del comercio. */
+    /** Palabras que no dicen nada del comercio: procesadores de pago y lugares. */
     private val genericas = setOf(
         "rest", "clip", "wuzipay", "oplinea", "yolopag", "paypal", "mercadopago", "merpago", "stripe",
         "conekta", "openpay", "netpay", "billpocket", "evopay", "srpago", "getnet",
+        // Lugares y palabras que comparten comercios distintos ("CAFE MEXICO" y "FARMACIA MEXICO").
+        "mexico", "centro", "plaza", "sucursal", "tienda", "avenida", "norte", "oriente",
     )
 
     private fun normalizar(s: String) =

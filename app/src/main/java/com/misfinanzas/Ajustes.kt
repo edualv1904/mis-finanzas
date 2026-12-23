@@ -44,9 +44,10 @@ object Ajustes {
     var ordenTarjetas by mutableStateOf(emptyList<String>())
         private set
 
+    /** [deNuevo]: volver a leer lo guardado (al restaurar un respaldo). */
     @Synchronized
-    fun cargar(ctx: Context) {
-        if (cargado) return
+    fun cargar(ctx: Context, deNuevo: Boolean = false) {
+        if (cargado && !deNuevo) return
         val p = ctx.getSharedPreferences(ARCHIVO, Context.MODE_PRIVATE)
         pedirHuella = p.getBoolean(PEDIR_HUELLA, true)
         saldosOcultos = p.getBoolean(OCULTAR_SALDOS, false)

@@ -20,11 +20,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.misfinanzas.Tipos
 import com.misfinanzas.data.NotificacionCruda
+import com.misfinanzas.data.Transaccion
+import kotlinx.coroutines.launch
 
 private enum class Filtro(val texto: String, val etiqueta: String?) {
     SIN_REVISAR("Sin revisar", null),
@@ -49,8 +54,15 @@ private fun nombreApp(paquete: String) = nombresApps[paquete] ?: paquete
 @Composable
 fun PantallaRecolectadas(
     crudas: List<NotificacionCruda>,
+    tarjetas: List<String>,
     onEtiquetar: (NotificacionCruda, String?) -> Unit,
     onBorrarIgnoradas: () -> Unit,
+    /** Lo que se entendió del aviso, para llenar el formulario. */
+    borrador: suspend (NotificacionCruda, String) -> Transaccion,
+    onRegistrar: (NotificacionCruda, Transaccion, categoriaCambio: Boolean) -> Unit,
+    /** Movimientos del mismo monto en días cercanos. */
+    buscarIguales: suspend (Transaccion) -> List<Transaccion>,
+    onYaEsta: (NotificacionCruda, String) -> Unit,
     onVolver: () -> Unit,
 ) {
     var filtro by remember { mutableStateOf(Filtro.SIN_REVISAR) }
@@ -59,6 +71,8 @@ fun PantallaRecolectadas(
     val deLaApp = crudas.filter { app == null || it.paquete == app }
     val visibles = deLaApp.filter { it.etiqueta == filtro.etiqueta }
 
+    var abierto by remember { mutableStateOf<Pair<NotificacionCruda, Transaccion>?>(null) }
+    val scope = rememberCoroutineScope()
     var borrando by remember { mutableStateOf(false) }
 
     Scaffold(topBar = { BarraVolver("Notificaciones", onVolver) }) { padding ->
@@ -94,8 +108,31 @@ fun PantallaRecolectadas(
                     )
                 }
             }
-            items(visibles, key = { it.id }) { n -> Aviso(n, onEtiquetar) }
+            items(visibles, key = { it.id }) { n -> Aviso(
+                n, onEtiquetar,
+                onMovimiento = { tipo -> scope.launch { abierto = n to borrador(n, tipo) } },
+            ) }
         }
+    }
+    abierto?.let { (n, t) ->
+        DialogoTransaccion(
+            inicial = t,
+            tarjetasConocidas = (listOf(t.tarjeta) + tarjetas).distinct(),
+            onGuardar = { x -> onRegistrar(n, x, x.categoria != t.categoria); abierto = null },
+            onEliminar = {},
+            onCerrar = { abierto = null },
+            arriba = {
+                Tarjeta(espacio = 4.dp) {
+                    Rotulo("${nombreApp(n.paquete)} · ${textoDia(diaDe(n.fecha))} ${hora(n.fecha)}")
+                    Text(listOf(n.titulo, n.texto).filter { it.isNotBlank() }.joinToString("\n"), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (t.id != 0L) Detalle("Este aviso ya está registrado: aquí lo puedes corregir.")
+            },
+            bajoMonto = { monto ->
+                if (t.id == 0L) Iguales(t, monto, buscarIguales) { igual -> onYaEsta(n, if (igual.tipo == Tipos.MSI) Tipos.GASTO else igual.tipo); abierto = null }
+            },
+            puedeEliminar = false,
+        )
     }
     if (borrando) Confirmar("¿Borrar todas las ignoradas?", "Se quitan de la lista; tus movimientos no cambian.", "Borrar", onBorrarIgnoradas) { borrando = false }
 }
@@ -108,7 +145,7 @@ private fun Tira(contenido: @Composable () -> Unit) = Row(
 
 /** Una notificación tal como llegó y qué hacer con ella. */
 @Composable
-private fun Aviso(n: NotificacionCruda, onEtiquetar: (NotificacionCruda, String?) -> Unit) = Tarjeta(Modifier.padding(horizontal = 16.dp), espacio = 12.dp) {
+private fun Aviso(n: NotificacionCruda, onEtiquetar: (NotificacionCruda, String?) -> Unit, onMovimiento: (tipo: String) -> Unit) = Tarjeta(Modifier.padding(horizontal = 16.dp), espacio = 12.dp) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LogoPaquete(n.paquete, tamano = 24.dp)
         Text(nombreApp(n.paquete), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
@@ -119,14 +156,27 @@ private fun Aviso(n: NotificacionCruda, onEtiquetar: (NotificacionCruda, String?
         if (n.texto.isNotBlank()) Text(n.texto, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (n.etiqueta == null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val marcar = { f: Filtro -> { onEtiquetar(n, f.etiqueta) } }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BotonTonal("Gasto", marcar(Filtro.GASTOS), Modifier.weight(1f))
-            BotonTonal("Ingreso", marcar(Filtro.INGRESOS), Modifier.weight(1f))
+            BotonTonal("Gasto", { onMovimiento(Tipos.GASTO) }, Modifier.weight(1f))
+            BotonTonal("Ingreso", { onMovimiento(Tipos.INGRESO) }, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BotonTonal("Transferencia", marcar(Filtro.TRANSFERENCIAS), Modifier.weight(1f))
-            BotonBorde("Ignorar", marcar(Filtro.IGNORADAS), Modifier.weight(1f))
+            BotonTonal("Transferencia", { onMovimiento(Tipos.TRANSFERENCIA) }, Modifier.weight(1f))
+            BotonBorde("Ignorar", { onEtiquetar(n, Filtro.IGNORADAS.etiqueta) }, Modifier.weight(1f))
         }
     } else BotonBorde("Deshacer", { onEtiquetar(n, null) })
+}
+
+/** Avisa si ya hay movimientos de ese monto: Wallet u otro aviso pudo haberlo registrado antes. */
+@Composable
+private fun Iguales(t: Transaccion, monto: Double?, buscar: suspend (Transaccion) -> List<Transaccion>, onElegir: (Transaccion) -> Unit) {
+    val iguales by produceState(emptyList<Transaccion>(), monto) { value = if (monto == null) emptyList() else buscar(t.copy(monto = monto)).take(3) }
+    if (iguales.isNotEmpty()) Campo("¿Ya está registrado?", ayuda = "Si es uno de estos, tócalo y no se registra otro.") {
+        Tarjeta(margen = 0.dp) {
+            iguales.forEachIndexed { i, x ->
+                if (i > 0) Linea()
+                FilaAccion(x.comercio, "${dinero(x)} · ${x.tarjeta} · ${textoDia(diaDe(x.fecha))}", onClick = { onElegir(x) })
+            }
+        }
+    }
 }

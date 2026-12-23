@@ -76,7 +76,15 @@ fun App(
         abrir?.startsWith("split:") == true -> Pestana.SPLIT
         else -> null
     }
-    var seccion by rememberSaveable { mutableStateOf(if (pestanaPedida != null) Seccion.PERSONAS else Seccion.INICIO) }
+    var seccion by rememberSaveable {
+        mutableStateOf(
+            when {
+                pestanaPedida != null -> Seccion.PERSONAS
+                abrir == com.misfinanzas.AvisoEstado.ABRIR_TARJETAS -> Seccion.TARJETAS
+                else -> Seccion.INICIO
+            }
+        )
+    }
     var pestana by rememberSaveable { mutableStateOf(pestanaPedida ?: Pestana.PERSONAS) }
     var verMapa by rememberSaveable { mutableStateOf(false) }
     var verNotificaciones by rememberSaveable { mutableStateOf(false) }
@@ -238,7 +246,15 @@ fun App(
                     Seccion.MAS ->
                         if (verNotificaciones) {
                             val crudas by vm.crudas.collectAsStateWithLifecycle()
-                            PantallaRecolectadas(crudas, vm::etiquetar, vm::borrarIgnoradas, onVolver = { verNotificaciones = false })
+                            val tarjetas by vm.tarjetas.collectAsStateWithLifecycle()
+                            PantallaRecolectadas(
+                                crudas, tarjetas, vm::etiquetar, vm::borrarIgnoradas,
+                                borrador = vm::borradorDeAviso,
+                                onRegistrar = { n, t, cambio -> vm.registrarAviso(n, t, cambio) },
+                                buscarIguales = vm::posiblesDuplicados,
+                                onYaEsta = { n, tipo -> vm.avisoYaRegistrado(n, tipo) },
+                                onVolver = { verNotificaciones = false },
+                            )
                         } else PantallaMas(
                             sinRevisar = sinRevisar,
                             puedeBloquear = puedeBloquear,

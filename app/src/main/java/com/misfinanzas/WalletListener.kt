@@ -48,11 +48,13 @@ class WalletListener : NotificationListenerService() {
             if (destino == Ruido.Destino.DESCARTAR) return
             Log.i(TAG, "Notificación de ${sbn.packageName} no reconocida ($destino): '$titulo' / '$texto'")
             if (titulo.isNotBlank() || texto.isNotBlank()) {
-                val etiqueta = if (destino == Ruido.Destino.IGNORAR) "ignorar" else null
+                val esEstado = AvisoEstado.reconoce(fuente?.id, titulo, texto)
+                val etiqueta = if (esEstado || destino == Ruido.Destino.IGNORAR) "ignorar" else null
                 scope.launch {
                     val dao = FinanzasDb.get(applicationContext).dao()
                     dao.guardarCruda(NotificacionCruda(paquete = sbn.packageName, titulo = titulo, texto = texto, fecha = fecha, etiqueta = etiqueta))
                     dao.recortarCrudas()
+                    if (esEstado) AvisoEstado.alRecibir(applicationContext, fuente!!.id, titulo, texto, fecha)
                 }
             }
             return

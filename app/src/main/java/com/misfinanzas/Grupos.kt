@@ -1,11 +1,13 @@
 package com.misfinanzas
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.misfinanzas.data.FinanzasDb
 import com.misfinanzas.data.Grupo
 import com.misfinanzas.data.GrupoGasto
 import com.misfinanzas.data.GrupoMiembro
 import com.misfinanzas.data.GrupoParte
+import com.misfinanzas.data.TransaccionDao
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.round
@@ -81,29 +83,48 @@ object Grupos {
         transferencias.filter { it.de == persona && it.a == YO }.sumOf { it.monto } -
             transferencias.filter { it.de == YO && it.a == persona }.sumOf { it.monto }
 
+    /** Cambió el total del gasto (una propina): si era parejo se vuelve a repartir igual; si no, en proporción. */
+    fun reescalar(partes: List<Double>, total: Double): List<Double> {
+        val antes = partes.sum()
+        if (partes.isEmpty()) return partes
+        if (antes <= 0 || partes.max() - partes.min() < 0.015) return repartirIgual(total, partes.size)
+        val nuevas = partes.map { Math.round(it * total / antes * 100) }.toLongArray()
+        // El redondeo puede dejar uno o dos centavos: van a la parte más grande.
+        nuevas[partes.indexOf(partes.max())] += Math.round(total * 100) - nuevas.sum()
+        return nuevas.map { it / 100.0 }
+    }
+
     fun cuadra(monto: Double, partes: Collection<Double>) = abs(partes.sum() - monto) < 0.015
 
     // ---------- Base de datos ----------
 
     suspend fun crear(ctx: Context, nombre: String, personas: List<String>): Long {
-        val dao = FinanzasDb.get(ctx).dao()
-        val id = dao.insertarGrupo(Grupo(nombre = nombre))
-        dao.insertarMiembros(personas.map { GrupoMiembro(grupoId = id, persona = it) })
-        return id
+        val db = FinanzasDb.get(ctx)
+        return db.withTransaction {
+            val id = db.dao().insertarGrupo(Grupo(nombre = nombre))
+            db.dao().insertarMiembros(personas.map { GrupoMiembro(grupoId = id, persona = it) })
+            id
+        }
     }
 
     suspend fun editar(ctx: Context, g: Grupo, personas: List<String>) {
-        val dao = FinanzasDb.get(ctx).dao()
-        dao.actualizarGrupo(g)
-        dao.quitarMiembros(g.id, personas.ifEmpty { listOf("") })
-        dao.insertarMiembros(personas.map { GrupoMiembro(grupoId = g.id, persona = it) })
+        val db = FinanzasDb.get(ctx)
+        val dao = db.dao()
+        db.withTransaction {
+            dao.actualizarGrupo(g)
+            dao.quitarMiembros(g.id, personas.ifEmpty { listOf("") })
+            dao.insertarMiembros(personas.map { GrupoMiembro(grupoId = g.id, persona = it) })
+        }
     }
 
     suspend fun borrar(ctx: Context, g: Grupo) {
-        val dao = FinanzasDb.get(ctx).dao()
-        for (gasto in dao.gastosDeGrupo(g.id)) borrarGasto(ctx, gasto)
-        dao.borrarMiembros(g.id)
-        dao.borrarGrupo(g.id)
+        val db = FinanzasDb.get(ctx)
+        val dao = db.dao()
+        db.withTransaction {
+            for (gasto in dao.gastosDeGrupo(g.id)) quitarGasto(dao, gasto)
+            dao.borrarMiembros(g.id)
+            dao.borrarGrupo(g.id)
+        }
         Tickets.borrarDeGrupo(ctx, g.id)
     }
 
@@ -112,21 +133,46 @@ object Grupos {
      * [fotos]: las fotos de ticket que debe tener al final (null = no cambiar las que tiene).
      */
     suspend fun guardarGasto(ctx: Context, g: GrupoGasto, partes: Map<String, Double>, fotos: List<java.io.File>? = null) {
-        val dao = FinanzasDb.get(ctx).dao()
-        val id = if (g.id == 0L) dao.insertarGrupoGasto(g) else g.id.also {
-            dao.actualizarGrupoGasto(g)
-            dao.borrarPartes(it)
+        val db = FinanzasDb.get(ctx)
+        val dao = db.dao()
+        val id = db.withTransaction {
+            val id = if (g.id == 0L) dao.insertarGrupoGasto(g) else g.id.also {
+                dao.actualizarGrupoGasto(g)
+                dao.borrarPartes(it)
+            }
+            dao.insertarPartes(partes.filter { it.value > 0.0 }.map { (p, m) -> GrupoParte(gastoId = id, persona = p, monto = m) })
+            g.transaccionId?.let { fijarMiParte(dao, it, if (g.tipo == GASTO) centavos(partes[YO] ?: 0.0) else null) }
+            id
         }
-        dao.insertarPartes(partes.filter { it.value > 0.0 }.map { (p, m) -> GrupoParte(gastoId = id, persona = p, monto = m) })
-        g.transaccionId?.let { dao.ponerMiParte(it, if (g.tipo == GASTO) centavos(partes[YO] ?: 0.0) else null) }
         if (fotos != null) Tickets.fijar(ctx, g.grupoId, id, fotos)
     }
 
     suspend fun borrarGasto(ctx: Context, g: GrupoGasto) {
-        val dao = FinanzasDb.get(ctx).dao()
+        val db = FinanzasDb.get(ctx)
+        db.withTransaction { quitarGasto(db.dao(), g) }
+        Tickets.borrarDeGasto(ctx, g.grupoId, g.id)
+    }
+
+    private suspend fun quitarGasto(dao: TransaccionDao, g: GrupoGasto) {
         dao.borrarPartes(g.id)
         dao.borrarGrupoGasto(g.id)
-        g.transaccionId?.let { dao.ponerMiParte(it, null) }
-        Tickets.borrarDeGasto(ctx, g.grupoId, g.id)
+        g.transaccionId?.let { fijarMiParte(dao, it, null) }
+    }
+
+    /** Tu parte del movimiento y, si es una compra a meses, la de cada mensualidad. */
+    private suspend fun fijarMiParte(dao: TransaccionDao, id: Long, miParte: Double?) {
+        dao.ponerMiParte(id, miParte)
+        dao.porId(id)?.takeIf { it.tipo == Tipos.MSI }?.let { Registro.repartirEnMensualidades(dao, it) }
+    }
+
+    /** El movimiento ligado cambió de monto: el gasto del split toma el nuevo. Devuelve tu parte, o null si no está en un split. */
+    internal suspend fun seguirMovimiento(dao: TransaccionDao, id: Long, monto: Double): Double? {
+        val g = dao.gastoDeMovimiento(id) ?: return null
+        val partes = dao.partesDe(g.id)
+        val nuevas = partes.zip(reescalar(partes.map { it.monto }, monto)) { p, m -> p.copy(id = 0, monto = m) }
+        dao.actualizarGrupoGasto(g.copy(monto = monto))
+        dao.borrarPartes(g.id)
+        dao.insertarPartes(nuevas)
+        return centavos(nuevas.filter { it.persona == YO }.sumOf { it.monto })
     }
 }

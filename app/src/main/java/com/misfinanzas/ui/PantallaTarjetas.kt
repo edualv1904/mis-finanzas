@@ -79,7 +79,7 @@ private fun cuandoFalta(dias: Long) = when {
 
 /** Gastos de [tarjeta] cuyas fechas caen dentro de [dias] (ambos extremos incluidos). */
 private fun List<Transaccion>.gastoEn(tarjeta: String, dias: ClosedRange<LocalDate>) =
-    filter { it.tipo == Tipos.GASTO && it.tarjeta == tarjeta && diaDe(it.fecha) in dias }.sumOf { it.monto }
+    filter { it.tipo == Tipos.GASTO && it.tarjeta == tarjeta && diaDe(it.fecha) in dias }.sumOf { it.pesos }
 
 /** Fechas de corte y pago de cada tarjeta de crédito, con lo gastado en cada periodo. */
 @Composable
@@ -390,7 +390,7 @@ private fun DetalleTarjeta(v: Vista, movimientos: List<Transaccion>, planes: Lis
                         when (i) { 0 -> "Periodo actual"; 1 -> "Último corte"; else -> "Periodo anterior" },
                         "${rango(dias)} · ${compras.size} ${if (compras.size == 1) "compra" else "compras"}" +
                             if (v.primerDia == null || dias.start < v.primerDia) "\nIncompleto: la app no tiene datos de todo el periodo." else "",
-                        dinero(compras.sumOf { it.monto }),
+                        dinero(compras.sumOf { it.pesos }),
                     )
                 }
                 itemsIndexed(compras, key = { _, c -> c.id }) { j, c ->
@@ -401,7 +401,7 @@ private fun DetalleTarjeta(v: Vista, movimientos: List<Transaccion>, planes: Lis
                             Text(c.comercio, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Detalle("${corta(diaDe(c.fecha))} · ${hora(c.fecha)}")
                         }
-                        Text(dinero(c.monto), style = MaterialTheme.typography.titleSmall)
+                        Text(dinero(c), style = MaterialTheme.typography.titleSmall)
                     }
                 }
             }

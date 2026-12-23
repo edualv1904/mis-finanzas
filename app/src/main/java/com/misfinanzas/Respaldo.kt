@@ -6,6 +6,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -20,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.room.withTransaction
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -46,7 +50,10 @@ import java.net.URLEncoder
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -71,7 +78,12 @@ object Respaldo {
     private const val SPLITS = "splits"
 
     const val NOMBRE_CARPETA = "Respaldos Mis Finanzas"
-    /** Semanas de respaldo que se conservan en Drive. */
+    private const val MOTIVO = "motivo"
+    private const val AVISADO = "avisado"
+    private const val VIGILADO_DESDE = "vigilado_desde"
+    private const val DIAS_SIN_RESPALDO = 14
+    private const val DIA_MS = 86_400_000L
+    /** Semanas de respaldo que se conservan en Drive (además, uno por mes). */
     const val CONSERVAR = 8
     private const val SCOPE = "https://www.googleapis.com/auth/drive.file"
     private const val CANAL = "respaldo"
@@ -116,6 +128,26 @@ object Respaldo {
     private fun ponerError(ctx: Context, msg: String?) {
         error = msg
         prefs(ctx).edit().putString(ERROR, msg).apply()
+    }
+
+    /** Por qué no se pudo en la última revisión (sin WiFi de casa, sin permiso…); sale en el aviso de [vigilar]. */
+    fun ponerMotivo(ctx: Context, motivo: String?) = prefs(ctx).edit().putString(MOTIVO, motivo).apply()
+
+    /** ¿Avisar que el respaldo dejó de hacerse? A los [DIAS_SIN_RESPALDO] días y luego cada semana. */
+    fun tocaAvisar(ultimo: Long, avisado: Long, ahora: Long): Boolean =
+        ahora - ultimo >= DIAS_SIN_RESPALDO * DIA_MS && ahora - avisado >= 7 * DIA_MS
+
+    fun vigilar(ctx: Context, ahora: Long = System.currentTimeMillis()) {
+        cargar(ctx)
+        if (!conectado) return
+        val p = prefs(ctx)
+        // Conectado pero sin ningún respaldo: se cuenta desde la primera vez que se revisa.
+        val desde = if (ultimo > 0) ultimo else p.getLong(VIGILADO_DESDE, 0L).takeIf { it > 0 }
+            ?: ahora.also { p.edit().putLong(VIGILADO_DESDE, it).apply() }
+        if (!tocaAvisar(desde, p.getLong(AVISADO, 0L), ahora)) return
+        val motivo = error ?: p.getString(MOTIVO, null) ?: "El teléfono no ha estado en el WiFi de casa con batería suficiente."
+        avisar(ctx, "Llevas ${(ahora - desde) / DIA_MS} días sin respaldo. $motivo Puedes hacerlo a mano en Más → Respaldo en Drive.")
+        p.edit().putLong(AVISADO, ahora).apply()
     }
 
     /** ¿Ya toca? Sí si no hay respaldo desde el sábado más reciente (o nunca se ha hecho). */
@@ -179,31 +211,73 @@ object Respaldo {
 
     // ---------- Respaldo ----------
 
-    /** Copia la base y la sube. Devuelve null si salió bien, o el mensaje de error. */
-    suspend fun respaldar(ctx: Context, token: String): String? = withContext(Dispatchers.IO) { candado.withLock {
+    /** Un respaldo que se puede restaurar. [movs]: cuántos movimientos trae (null en los de antes del 23 dic 2026). */
+    data class Copia(val id: String, val nombre: String, val movs: Int?)
+
+    private val FMT_NOMBRE = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss")
+    private val NOMBRE = Regex("""finanzas-(\d{4}-\d{2}-\d{2})(?:-(\d{6}))?\.db""")
+
+    fun fechaDe(nombre: String): LocalDate? =
+        NOMBRE.matchEntire(nombre)?.let { runCatching { LocalDate.parse(it.groupValues[1]) }.getOrNull() }
+
+    /** Para ordenar por fecha y hora: con el ".db" puesto, uno sin hora quedaría después de los que sí la traen. */
+    private fun orden(nombre: String) = nombre.removeSuffix(".db")
+
+    /** Se conservan los últimos [CONSERVAR] días con respaldo (el más nuevo de cada día) y el último de cada uno de los 12 meses recientes. */
+    fun sobran(nombres: List<String>): Set<String> {
+        val validos = nombres.filter { fechaDe(it) != null }.sortedByDescending(::orden)
+        val porDia = validos.groupBy { fechaDe(it)!! }.values.map { it.first() }
+        val porMes = porDia.groupBy { YearMonth.from(fechaDe(it)!!) }.values.map { it.first() }
+        return validos.toSet() - porDia.take(CONSERVAR).toSet() - porMes.take(12).toSet()
+    }
+
+    /** ¿Trae menos de la mitad que el anterior? Pasa al respaldar una app recién instalada. */
+    fun sospechoso(movs: Int, antes: Int?): Boolean = antes != null && movs * 2 < antes
+
+    /** Respaldos en Drive, el más nuevo primero. */
+    private fun previos(drive: Drive, carpeta: String): List<Copia> =
+        drive.listar("'$carpeta' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder' and name contains 'finanzas-'", "createdTime desc")
+            .filter { fechaDe(it.nombre) != null }.sortedByDescending { orden(it.nombre) }
+
+    /** Revisa que la copia esté sana y cuenta sus movimientos. */
+    private fun contar(archivo: File): Int = SQLiteDatabase.openDatabase(archivo.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        val sana = db.rawQuery("PRAGMA quick_check", null).use { it.moveToFirst() && it.getString(0) == "ok" }
+        check(sana) { "la copia de la base salió dañada" }
+        db.rawQuery("SELECT COUNT(*) FROM transacciones", null).use { it.moveToFirst(); it.getInt(0) }
+    }
+
+    /** Esta instalación nunca ha respaldado y en Drive ya hay respaldos: antes de subir hay que decidir si se restaura. */
+    const val HAY_PREVIOS = "En tu Drive ya hay respaldos de antes. Restaura uno, o toca \"Respaldar ahora\" para empezar de cero sin borrarlos."
+
+    /** Copia la base y la sube. Devuelve null si salió bien, o el mensaje de error. Ver [HAY_PREVIOS] para [deTodosModos]. */
+    suspend fun respaldar(ctx: Context, token: String, deTodosModos: Boolean = false): String? = withContext(Dispatchers.IO) { candado.withLock {
         trabajando = true
         try {
-            val copia = copiaDeLaBase(ctx)
             val drive = Drive(token)
             val carpeta = carpeta(ctx, drive)
-            val nombre = "finanzas-${LocalDate.now()}.db"
-            // Si ya hay uno de hoy (respaldaste a mano), se reemplaza.
-            drive.listar("'$carpeta' in parents and name = '$nombre' and trashed = false").forEach { drive.borrar(it.first) }
-            drive.subir(nombre, carpeta, copia)
-            copia.delete()
-            // Solo los respaldos (finanzas-*.db): las carpetas "Split - …" de los tickets no se tocan.
-            drive.listar("'$carpeta' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'", "createdTime desc")
-                .filter { it.second.startsWith("finanzas-") && it.second.endsWith(".db") }
-                .drop(CONSERVAR).forEach { drive.borrar(it.first) }
-            // Si fallan los tickets, el respaldo de la base ya quedó: se reintentan la próxima vez.
+            val previos = previos(drive, carpeta)
+            if (!deTodosModos && ultimo == 0L && previos.isNotEmpty()) return@withLock HAY_PREVIOS
+            // Primero los splits: así el respaldo ya sabe dónde quedó cada foto. Si fallan, la base se sube igual.
             try {
                 sincronizarSplits(ctx, drive, carpeta)
             } catch (e: Exception) {
                 Log.w(TAG, "No se pudieron subir los tickets", e)
             }
+            val copia = copiaDeLaBase(ctx)
+            val movs = contar(copia)
+            val nombre = "finanzas-${LocalDateTime.now().format(FMT_NOMBRE)}.db"
+            drive.subir(nombre, carpeta, copia, movs = movs)
+            copia.delete()
+            // Los viejos se quitan solo con el nuevo ya arriba, y van a la papelera. Si este trae muchos menos
+            // movimientos que el anterior algo anda mal: no se quita ninguno.
+            if (!sospechoso(movs, previos.firstOrNull()?.movs)) {
+                val sobran = sobran(listOf(nombre) + previos.map { it.nombre })
+                previos.filter { it.nombre in sobran }.forEach { p -> runCatching { drive.aPapelera(p.id) } }
+            } else Log.w(TAG, "Este respaldo trae $movs movimientos y el anterior ${previos.first().movs}: no se borra ninguno")
             ultimo = System.currentTimeMillis()
             prefs(ctx).edit().putLong(ULTIMO, ultimo).apply()
             ponerError(ctx, null)
+            ponerMotivo(ctx, null)
             Log.i(TAG, "Respaldo subido: $nombre")
             null
         } catch (e: Exception) {
@@ -335,8 +409,8 @@ object Respaldo {
     }
 
     /** Copia consistente de la base aunque la app la esté usando. */
-    private fun copiaDeLaBase(ctx: Context): File {
-        val destino = File(ctx.cacheDir, "respaldo.db").apply { delete() }
+    private fun copiaDeLaBase(ctx: Context, destino: File = File(ctx.cacheDir, "respaldo.db")): File {
+        destino.delete()
         val db = FinanzasDb.get(ctx).openHelper.writableDatabase
         try {
             db.execSQL("VACUUM INTO '${destino.absolutePath}'")
@@ -345,7 +419,128 @@ object Respaldo {
             db.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
             ctx.getDatabasePath("finanzas.db").copyTo(destino, overwrite = true)
         }
+        AjustesEnRespaldo.guardar(ctx, destino)
         return destino
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun copiaParaPruebas(ctx: Context, destino: File) = copiaDeLaBase(ctx, destino)
+
+    // ---------- Restaurar ----------
+
+    /** Id de la copia que se guarda en el teléfono justo antes de restaurar, por si te arrepientes. */
+    const val LOCAL = "local"
+    private const val POR_RESTAURAR = "restaurar.db"
+    private fun copiaPrevia(ctx: Context) = File(ctx.filesDir, "antes-de-restaurar.db")
+
+    /** Lo que trae un respaldo ya descargado, para que confirmes. */
+    data class Contenido(val movs: Int, val hasta: Long?, val movsHoy: Int)
+
+    suspend fun copias(ctx: Context, token: String): List<Copia> = withContext(Dispatchers.IO) {
+        val drive = Drive(token)
+        val deDrive = previos(drive, carpeta(ctx, drive))
+        val local = copiaPrevia(ctx).takeIf { it.exists() }?.let { f -> runCatching { Copia(LOCAL, "", contar(f)) }.getOrNull() }
+        deDrive + listOfNotNull(local)
+    }
+
+    /** Baja el respaldo y lo abre aparte (si es viejo, ahí se actualiza). No toca tus datos. */
+    suspend fun preparar(ctx: Context, token: String, c: Copia): Contenido = withContext(Dispatchers.IO) {
+        val bajado = File(ctx.cacheDir, "bajado.db").apply { delete() }
+        try {
+            if (c.id == LOCAL) copiaPrevia(ctx).copyTo(bajado) else Drive(token).bajar(c.id, bajado)
+            prepararArchivo(ctx, bajado)
+        } finally {
+            bajado.delete()
+        }
+    }
+
+    internal suspend fun prepararArchivo(ctx: Context, archivo: File): Contenido {
+        contar(archivo)
+        val version = SQLiteDatabase.openDatabase(archivo.path, null, SQLiteDatabase.OPEN_READONLY).use { it.version }
+        check(version <= FinanzasDb.VERSION) { "es de una versión más nueva de la app: actualízala primero" }
+        ctx.deleteDatabase(POR_RESTAURAR)
+        val destino = ctx.getDatabasePath(POR_RESTAURAR)
+        destino.parentFile?.mkdirs()
+        archivo.copyTo(destino, overwrite = true)
+        val db = FinanzasDb.abrir(ctx, POR_RESTAURAR)
+        try {
+            return Contenido(db.dao().cuantos(), db.dao().ultimaFechaReal(), FinanzasDb.get(ctx).dao().cuantos())
+        } finally {
+            db.close()
+        }
+    }
+
+    /**
+     * Cambia tus datos por los del respaldo que dejó listo [preparar]. No reemplaza el archivo de la base (el
+     * lector la tiene abierta): copia tabla por tabla en una sola transacción, así que o entra todo o nada.
+     * Devuelve cuántas fotos de tickets no se pudieron bajar.
+     */
+    suspend fun restaurar(ctx: Context, token: String?): Int = withContext(Dispatchers.IO) { candado.withLock {
+        val origen = ctx.getDatabasePath(POR_RESTAURAR)
+        check(origen.exists()) { "no hay un respaldo listo" }
+        // A un archivo aparte primero: si lo que restauras es justo la copia anterior, ya se leyó.
+        val previa = copiaDeLaBase(ctx, File(ctx.filesDir, "antes-de-restaurar.tmp"))
+        check(previa.renameTo(copiaPrevia(ctx))) { "no se pudo guardar la copia de lo que tienes hoy" }
+
+        val viva = FinanzasDb.get(ctx)
+        SQLiteDatabase.openDatabase(origen.path, null, SQLiteDatabase.OPEN_READONLY).use { de ->
+            viva.withTransaction { copiarTablas(de, viva.openHelper.writableDatabase) }
+            AjustesEnRespaldo.aplicar(ctx, de)
+        }
+        ctx.deleteDatabase(POR_RESTAURAR)
+        Ajustes.cargar(ctx, deNuevo = true)
+        EstadosTarjeta.cargar(ctx, deNuevo = true)
+        val faltaron = if (token == null) 0 else bajarFotos(ctx, Drive(token))
+        // Ya no es una instalación vacía: el próximo respaldo no debe preguntar otra vez.
+        if (ultimo == 0L) {
+            ultimo = System.currentTimeMillis()
+            prefs(ctx).edit().putLong(ULTIMO, ultimo).apply()
+        }
+        ponerError(ctx, null)
+        runCatching { Registro.refrescarWidgets(ctx) }
+        com.misfinanzas.widget.SplitWidget.refrescar(ctx)
+        Log.i(TAG, "Respaldo restaurado")
+        faltaron
+    } }
+
+    private fun copiarTablas(de: SQLiteDatabase, a: SupportSQLiteDatabase) {
+        val tablas = de.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { c ->
+            generateSequence { if (c.moveToNext()) c.getString(0) else null }.toList()
+        }.filter { it != "android_metadata" && it != "room_master_table" && it != AjustesEnRespaldo.TABLA && !it.startsWith("sqlite_") }
+        for (t in tablas) {
+            a.execSQL("DELETE FROM `$t`")
+            de.rawQuery("SELECT * FROM `$t`", null).use { c ->
+                val columnas = c.columnNames
+                val sql = "INSERT INTO `$t` (${columnas.joinToString { "`$it`" }}) VALUES (${columnas.joinToString { "?" }})"
+                while (c.moveToNext()) a.execSQL(sql, Array(columnas.size) { i ->
+                    when (c.getType(i)) {
+                        Cursor.FIELD_TYPE_NULL -> null
+                        Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
+                        Cursor.FIELD_TYPE_FLOAT -> c.getDouble(i)
+                        Cursor.FIELD_TYPE_BLOB -> c.getBlob(i)
+                        else -> c.getString(i)
+                    }
+                })
+            }
+        }
+    }
+
+    /** Las fotos de tickets que ya no están en el teléfono. El respaldo trae qué archivo de Drive es cada una. */
+    private fun bajarFotos(ctx: Context, drive: Drive): Int {
+        var faltaron = 0
+        val subidos = JSONObject(prefs(ctx).getString(TICKETS, null) ?: "{}")
+        for (k in subidos.keys()) {
+            val f = File(Tickets.carpetaRaiz(ctx), k)
+            if (f.exists()) continue
+            val (id, huella) = subidos.getString(k).split("|").let { it[0] to it.getOrElse(1) { "" } }
+            runCatching {
+                f.parentFile?.mkdirs()
+                drive.bajar(id, f)
+                // La huella es tamaño-fecha: con la misma fecha no se vuelve a subir.
+                huella.substringAfterLast('-').toLongOrNull()?.let { f.setLastModified(it) }
+            }.onFailure { f.delete(); faltaron++; Log.w(TAG, "No se pudo bajar $k", it) }
+        }
+        return faltaron
     }
 
     private fun carpeta(ctx: Context, drive: Drive): String {
@@ -354,7 +549,7 @@ object Respaldo {
         }
         val id = drive.listar(
             "name = '$NOMBRE_CARPETA' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
-        ).firstOrNull()?.first ?: drive.crearCarpeta(NOMBRE_CARPETA)
+        ).firstOrNull()?.id ?: drive.crearCarpeta(NOMBRE_CARPETA)
         prefs(ctx).edit().putString(CARPETA, id).apply()
         return id
     }
@@ -424,13 +619,18 @@ class RespaldoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         if (!Respaldo.conectado) return Result.success()
         val ultimo = Respaldo.ultimo.takeIf { it > 0 }?.let(Respaldo::diaDe)
         if (!Respaldo.toca(ultimo, LocalDate.now())) return Result.success()
-        val casa = Respaldo.redCasa ?: return Result.success()
-        if (Respaldo.redActual(ctx) != casa) return Result.success()   // se intenta en la próxima revisión
+        val casa = Respaldo.redCasa ?: return Result.success().also { Respaldo.ponerMotivo(ctx, "Falta elegir el WiFi de casa.") }
+        val red = Respaldo.redActual(ctx)
+        if (red != casa) {   // se intenta en la próxima revisión
+            Respaldo.ponerMotivo(ctx, if (red == null) "No puedo ver a qué WiFi estás conectado: revisa el permiso de ubicación." else "No has estado en el WiFi \"$casa\".")
+            return Result.success()
+        }
 
         val token = try {
             Respaldo.tokenEnSilencio(ctx)
         } catch (e: Exception) {
             Log.w("Respaldo", "Sin token", e)
+            Respaldo.ponerMotivo(ctx, "Google no dio acceso a Drive.")
             return Result.success()
         }
         if (token == null) {
@@ -469,12 +669,12 @@ private class Drive(private val token: String) {
         return texto
     }
 
-    /** (id, nombre) de los archivos que cumplen la búsqueda. */
-    fun listar(q: String, orden: String? = null): List<Pair<String, String>> {
-        val url = "$API/files?pageSize=100&fields=files(id,name)&q=" + URLEncoder.encode(q, "UTF-8") +
+    /** Los archivos que cumplen la búsqueda. */
+    fun listar(q: String, orden: String? = null): List<Respaldo.Copia> {
+        val url = "$API/files?pageSize=100&fields=files(id,name,appProperties)&q=" + URLEncoder.encode(q, "UTF-8") +
             (orden?.let { "&orderBy=" + URLEncoder.encode(it, "UTF-8") } ?: "")
         val files: JSONArray = JSONObject(pedir("GET", url)).getJSONArray("files")
-        return (0 until files.length()).map { files.getJSONObject(it).let { f -> f.getString("id") to f.getString("name") } }
+        return (0 until files.length()).map { files.getJSONObject(it).let { f -> Respaldo.Copia(f.getString("id"), f.getString("name"), f.optJSONObject("appProperties")?.optString("movs")?.toIntOrNull()) } }
     }
 
     fun existe(id: String): Boolean = try {
@@ -490,9 +690,10 @@ private class Drive(private val token: String) {
     }
 
     /** Sube [archivo] a [carpeta] y devuelve su id en Drive. */
-    fun subir(nombre: String, carpeta: String, archivo: File, tipo: String = "application/x-sqlite3"): String {
+    fun subir(nombre: String, carpeta: String, archivo: File, tipo: String = "application/x-sqlite3", movs: Int? = null): String {
         val limite = "finanzas${System.nanoTime()}"
         val meta = JSONObject().put("name", nombre).put("parents", JSONArray().put(carpeta)).put("mimeType", tipo)
+        movs?.let { meta.put("appProperties", JSONObject().put("movs", it.toString())) }
         val cuerpo = buildList<ByteArray> {
             add("--$limite\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$limite\r\nContent-Type: $tipo\r\n\r\n".toByteArray())
             add(archivo.readBytes())
@@ -503,6 +704,24 @@ private class Drive(private val token: String) {
 
     fun renombrar(id: String, nombre: String) {
         pedir("PATCH", "$API/files/$id", "application/json; charset=UTF-8", JSONObject().put("name", nombre).toString().toByteArray())
+    }
+
+    /** Se puede recuperar durante 30 días. */
+    fun aPapelera(id: String) {
+        pedir("PATCH", "$API/files/$id", "application/json; charset=UTF-8", """{"trashed":true}""".toByteArray())
+    }
+
+    fun bajar(id: String, destino: File) {
+        val c = URL("$API/files/$id?alt=media").openConnection() as HttpURLConnection
+        c.connectTimeout = 20_000
+        c.readTimeout = 60_000
+        c.setRequestProperty("Authorization", "Bearer $token")
+        try {
+            if (c.responseCode !in 200..299) throw HttpError(c.responseCode, c.errorStream?.bufferedReader()?.use { it.readText() } ?: "")
+            c.inputStream.use { e -> destino.outputStream().use { e.copyTo(it) } }
+        } finally {
+            c.disconnect()
+        }
     }
 
     fun borrar(id: String) {

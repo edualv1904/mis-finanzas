@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.room.withTransaction
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -160,21 +161,27 @@ object Cobros {
         esteMesPagado: Boolean,
         desdeFijo: YearMonth? = null,
     ) {
-        val dao = FinanzasDb.get(ctx).dao()
+        val db = FinanzasDb.get(ctx)
+        val dao = db.dao()
         val desde = desdeFijo ?: primerMes(YearMonth.now(), actual)
-        for (p in personas) {
+        db.withTransaction { for (p in personas) {
             val id = dao.insertarAcuerdo(Acuerdo(persona = p, concepto = concepto, monto = monto, dia = dia, desde = desde.toString(), meses = meses))
             generar(ctx)
             for (c in dao.cobrosDe(id)) {
                 if (c.numero < actual || (c.numero == actual && esteMesPagado)) dao.marcarCobro(c.id, c.vence, null)
             }
-        }
+        } }
         generar(ctx)
     }
 
     /** Cambiaste un acuerdo: lo pendiente toma el monto y día nuevos; lo pagado no se toca. */
     suspend fun editar(ctx: Context, a: Acuerdo) {
-        val dao = FinanzasDb.get(ctx).dao()
+        val db = FinanzasDb.get(ctx)
+        db.withTransaction { cambiar(db.dao(), a) }
+        generar(ctx)
+    }
+
+    private suspend fun cambiar(dao: com.misfinanzas.data.TransaccionDao, a: Acuerdo) {
         // Si se había cerrado solo (una vez, ya pagado) y ahora es cada mes o lleva más meses, vuelve a generar.
         val reabrir = !a.activo && (a.meses == null || dao.cobrosDe(a.id).size < a.meses)
         dao.actualizarAcuerdo(if (reabrir) a.copy(activo = true) else a)
@@ -182,7 +189,6 @@ object Cobros {
         for (c in dao.cobrosDe(a.id).filter { it.pagado == null }) {
             dao.ajustarCobro(c.id, a.monto, vence(YearMonth.parse(c.mes), a.dia))
         }
-        generar(ctx)
     }
 
     /** Llegó una transferencia: si coincide con algo pendiente, te pregunta si es ese pago. */

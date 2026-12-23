@@ -43,13 +43,14 @@ def clasificar(m: Mov) -> str:
     if "TRASPASO A PROMOCION" in d or "TRASPASO A MESES" in d or "PROMOCION MESES" in d or "DIFERIMIENTO DE SALDO" in d:
         return "ajuste"
     # Mensualidad de algo que ya se contó como compra el día que se hizo.
-    if re.match(r"^\d{2} DE \d{2}\b", d) or re.search(r"\b\d{1,2} de \d{1,2}$", m.descripcion):
+    if re.match(r"^\d{2} DE \d{2}\b", d) or re.search(r"\b\d{1,3} de \d{1,3}$", m.descripcion):
         return "mensualidad"
     # Nu: sacar dinero de la tarjeta a la Cuenta Nu es un préstamo, no un gasto; sus intereses sí son costo.
     if "DISPOSICIÓN DE SALDO" in d or "DISPOSICION DE SALDO" in d:
         return "interes" if "INTERES" in d else "disposicion"
     if m.monto < 0:
-        if re.search(r"PAGO|GRACIAS POR TU PAGO|SPEI|BMOVIL|INTERBANCARIO|DEPOSITO", d):
+        # La palabra completa: "MERPAGO*TELCEL" o "MERCADO PAGO" es un comercio que te regresó dinero.
+        if re.search(r"(?<!MERCADO )\bPAGOS?\b|SPEI|BMOVIL|INTERBANCARIO|DEPOSITO", d):
             return "pago_tarjeta"
         return "reembolso"
     if "IVA" in d and ("INTERES" in d or "COMISION" in d):
@@ -180,7 +181,11 @@ def leer_mercadopago(tarjeta, archivo, texto):
     """Mercado Pago: '21/08 Compra en XXXX $ 300.00' / '22/08 Pago del resumen ... - $ 1,000.00'."""
     p = re.search(r"\n(\d{1,2}) ([a-z]+) \d{1,2} [a-z]+ (\d{1,2}) ([a-z]+) - (\d{1,2}) ([a-z]+)", texto)
     fin_mes = MESES_LARGOS[p[6]]
-    anio = 2026  # los estados son de 2026; si el periodo cruzara de año habría que ajustarlo
+    # Los movimientos vienen sin año: sale de "Fecha: 22 diciembre 2026", que es el día después del corte.
+    f = re.search(r"Fecha: \d{1,2} ([a-z]+) (\d{4})", texto)
+    if not f:
+        sys.exit(f"{archivo}: no encontré la línea 'Fecha: <día> <mes> <año>' para saber el año.")
+    anio = int(f[2]) - (1 if MESES_LARGOS[f[1]] < fin_mes else 0)
     movs = []
     for m in re.finditer(r"^(\d{2})/(\d{2}) (.+?) (-\s*)?\$ ([\d,]+\.\d{2})$", texto, re.M):
         desc = m[3].strip()
@@ -230,16 +235,18 @@ def totales_banco(carpeta, texto):
 def main(raiz: Path):
     todos, vistos, reporte = [], set(), []
     for carpeta, (tarjeta, lector) in LECTORES.items():
-        for txt in sorted((raiz / carpeta).glob("*.txt")):
+        # estados/<banco>/ (2026) y estados/<año>/<banco>/ (de 2027 en adelante).
+        for txt in sorted(p for p in raiz.rglob("*.txt") if p.parent.name == carpeta):
+            nombre = str(txt.relative_to(raiz))
             texto = txt.read_text(encoding="utf-8")
             periodo = periodo_de(texto)
             # Copias idénticas del mismo periodo: se leen una sola vez.
-            clave = (carpeta, periodo) if periodo else (carpeta, txt.name)
+            clave = (carpeta, periodo) if periodo else (carpeta, nombre)
             if clave in vistos:
-                reporte.append((f"{carpeta}/{txt.name}", "copia repetida, se ignora", "", ""))
+                reporte.append((nombre, "copia repetida, se ignora", "", ""))
                 continue
             vistos.add(clave)
-            movs = lector(tarjeta, f"{carpeta}/{txt.name}", texto)
+            movs = lector(tarjeta, nombre, texto)
             for mv in movs:
                 mv.tipo = clasificar(mv)
             todos += movs
@@ -248,7 +255,7 @@ def main(raiz: Path):
             esp_c, esp_a = totales_banco(carpeta, texto)
             ok_c = "?" if esp_c is None else ("OK" if abs(esp_c - cargos) < 0.02 else f"DIF {cargos - esp_c:+.2f}")
             ok_a = "?" if esp_a is None else ("OK" if abs(esp_a - abonos) < 0.02 else f"DIF {abonos - esp_a:+.2f}")
-            reporte.append((f"{carpeta}/{txt.name}", f"{len(movs)} movs", f"cargos {cargos:,.2f} [{ok_c}]", f"abonos {abonos:,.2f} [{ok_a}]"))
+            reporte.append((nombre, f"{len(movs)} movs", f"cargos {cargos:,.2f} [{ok_c}]", f"abonos {abonos:,.2f} [{ok_a}]"))
 
     with open(raiz / "movimientos.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)

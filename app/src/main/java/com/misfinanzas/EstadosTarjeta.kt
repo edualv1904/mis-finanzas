@@ -22,9 +22,11 @@ object EstadosTarjeta {
 
     fun clave(tarjeta: String, corte: LocalDate) = "$tarjeta|${corte.toEpochDay()}"
 
+    /** [deNuevo]: volver a leer lo guardado (al restaurar un respaldo). */
     @Synchronized
-    fun cargar(ctx: Context) {
-        if (cargado) return
+    fun cargar(ctx: Context, deNuevo: Boolean = false) {
+        if (cargado && !deNuevo) return
+        estados.clear()
         prefs(ctx).all.forEach { (k, v) ->
             val partes = (v as? String)?.split("|") ?: return@forEach
             val monto = partes.getOrNull(0)?.toDoubleOrNull() ?: return@forEach

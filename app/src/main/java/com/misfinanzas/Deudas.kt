@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.room.withTransaction
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -99,10 +100,13 @@ object Deudas {
     // ---------- Base de datos ----------
 
     suspend fun crear(ctx: Context, persona: String, debesAhora: Double?, tarifa: Double?, preguntar: Boolean) {
-        val dao = FinanzasDb.get(ctx).dao()
-        val id = dao.insertarDeuda(Deuda(persona = persona, tarifa = tarifa, preguntarSabado = tarifa != null && preguntar))
-        if (debesAhora != null && debesAhora > 0) {
-            dao.insertarDeudaMov(DeudaMov(deudaId = id, fecha = System.currentTimeMillis(), monto = debesAhora, tipo = CARGO, nota = "Lo que debías al empezar"))
+        val db = FinanzasDb.get(ctx)
+        val dao = db.dao()
+        db.withTransaction {
+            val id = dao.insertarDeuda(Deuda(persona = persona, tarifa = tarifa, preguntarSabado = tarifa != null && preguntar))
+            if (debesAhora != null && debesAhora > 0) {
+                dao.insertarDeudaMov(DeudaMov(deudaId = id, fecha = System.currentTimeMillis(), monto = debesAhora, tipo = CARGO, nota = "Lo que debías al empezar"))
+            }
         }
     }
 
