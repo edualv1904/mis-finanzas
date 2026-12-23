@@ -1,15 +1,12 @@
 package com.misfinanzas.ui
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import com.misfinanzas.FinanzasViewModel
 import com.misfinanzas.Tipos
@@ -80,7 +78,7 @@ fun PantallaMapa(vm: FinanzasViewModel, onVolver: () -> Unit) {
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { vm.cambiarMes(-1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Mes anterior") }
-                        Text(textoMes(mes))
+                        Text(textoMes(mes), style = MaterialTheme.typography.titleMedium)
                         IconButton(onClick = { vm.cambiarMes(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente") }
                     }
                 },
@@ -95,6 +93,7 @@ fun PantallaMapa(vm: FinanzasViewModel, onVolver: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
                 cameraPositionState = camara,
                 mapColorScheme = colorMapa(),
+                contentPadding = PaddingValues(bottom = 104.dp), // que la tarjeta no tape el logo de Google ni los pines
                 uiSettings = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false),
             ) {
                 gastos.forEach { t ->
@@ -107,19 +106,13 @@ fun PantallaMapa(vm: FinanzasViewModel, onVolver: () -> Unit) {
                     )
                 }
             }
-            Card(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        if (gastos.isEmpty()) "Sin compras con ubicación este mes"
-                        else "${gastos.size} ${if (gastos.size == 1) "compra" else "compras"} en persona · ${dinero(gastos.sumOf { it.monto })}",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(
-                        "Las compras en línea no salen en el mapa.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            Tarjeta(Modifier.align(Alignment.BottomCenter).padding(16.dp), color = MaterialTheme.colorScheme.surface, borde = bordeSuave()) {
+                if (gastos.isEmpty()) Text("Sin compras con ubicación este mes", style = MaterialTheme.typography.titleSmall)
+                else Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${gastos.size} ${if (gastos.size == 1) "compra" else "compras"} en persona", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(dinero(gastos.sumOf { it.monto }), style = MaterialTheme.typography.titleMedium)
                 }
+                Detalle("Toca un pin para ver la compra. Las compras en línea no salen en el mapa.")
             }
         }
     }

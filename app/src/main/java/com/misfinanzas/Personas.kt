@@ -14,7 +14,11 @@ import java.time.YearMonth
 object Personas {
 
     /** Renglón del historial de una persona. [recibido]: dinero que te llegó a ti (se pinta verde). */
-    data class Renglon(val fecha: Long, val texto: String, val monto: Double, val recibido: Boolean)
+    data class Renglon(
+        val fecha: Long, val texto: String, val monto: Double, val recibido: Boolean,
+        /** De dónde sale, para poder corregirlo al tocarlo. */
+        val cobro: Cobro? = null, val mov: DeudaMov? = null,
+    )
 
     data class Perfil(
         val nombre: String,
@@ -27,8 +31,14 @@ object Personas {
     ) {
         val clave get() = clave(nombre)
 
-        /** Lo que ya debió pagarte y no ha pagado. */
-        fun teDebe(ahora: Long) = cobros.filter { it.pagado == null && it.vence <= ahora }.sumOf { it.monto } +
+        /** Pendientes que ya cuentan como deuda: los vencidos y lo de "una vez" (un préstamo se debe desde que lo das). */
+        fun debidos(ahora: Long): List<Cobro> {
+            val unaVez = acuerdos.filter { it.meses == 1 }.map { it.id }.toSet()
+            return cobros.filter { it.pagado == null && (it.vence <= ahora || it.acuerdoId in unaVez) }.sortedBy { it.vence }
+        }
+
+        /** Lo que te debe hoy, con lo de los splits. */
+        fun teDebe(ahora: Long) = debidos(ahora).sumOf { it.monto } +
             grupos.sumOf { it.conmigo.coerceAtLeast(0.0) }
 
         /** Lo que le debes tú (saldo de sus libretas en "Debo"). */
@@ -53,13 +63,13 @@ object Personas {
             val pagos = cobros.filter { it.pagado != null }.map { c ->
                 val concepto = porAcuerdo[c.acuerdoId]?.concepto.orEmpty()
                 val mes = mesCorto(c.mes)
-                if (c.abonoId == Cobros.PERDONADO) Renglon(c.pagado!!, "$concepto $mes · ya no te lo debe", c.monto, recibido = false)
-                else Renglon(c.pagado!!, "Te pagó $concepto $mes", c.monto, recibido = true)
+                if (c.abonoId == Cobros.PERDONADO) Renglon(c.pagado!!, "$concepto $mes · ya no te lo debe", c.monto, recibido = false, cobro = c)
+                else Renglon(c.pagado!!, "Te pagó $concepto $mes", c.monto, recibido = true, cobro = c)
             }
             val libreta = movs.map { m ->
                 val quien = porDeuda[m.deudaId]?.let { if (deudas.size > 1) " (${it.persona})" else "" }.orEmpty()
-                if (m.tipo == Deudas.ABONO) Renglon(m.fecha, "Le abonaste" + m.nota.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() + quien, m.monto, recibido = false)
-                else Renglon(m.fecha, (m.nota.ifBlank { "Se sumó a lo que le debes" }) + quien, m.monto, recibido = false)
+                if (m.tipo == Deudas.ABONO) Renglon(m.fecha, "Le abonaste" + m.nota.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() + quien, m.monto, recibido = false, mov = m)
+                else Renglon(m.fecha, (m.nota.ifBlank { "Se sumó a lo que le debes" }) + quien, m.monto, recibido = false, mov = m)
             }
             return (pagos + libreta).sortedByDescending { it.fecha }
         }

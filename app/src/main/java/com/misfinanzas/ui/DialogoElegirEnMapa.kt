@@ -7,13 +7,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,7 +35,8 @@ fun DialogoElegirEnMapa(inicial: LatLng?, onElegir: (LatLng) -> Unit, onCerrar: 
     val camara = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(inicial ?: CENTRO_INICIAL, if (inicial != null) 16f else 11f)
     }
-    Dialog(onDismissRequest = onCerrar, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onCerrar, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        VentanaCompleta()
         Surface(Modifier.fillMaxSize()) {
             Column {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -53,13 +53,13 @@ fun DialogoElegirEnMapa(inicial: LatLng?, onElegir: (LatLng) -> Unit, onCerrar: 
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                Column(Modifier.padding(16.dp)) {
+                Column(Modifier.navigationBarsPadding().padding(16.dp)) {
                     Text("Mueve el mapa hasta dejar el pin donde pagaste.", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.size(12.dp))
                     Row {
-                        OutlinedButton(onClick = onCerrar, Modifier.weight(1f)) { Text("Cancelar") }
+                        BotonBorde("Cancelar", onCerrar, Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
-                        Button(onClick = { onElegir(camara.position.target) }, Modifier.weight(1f)) { Text("Usar este lugar") }
+                        BotonPrincipal("Usar este lugar", { onElegir(camara.position.target) }, Modifier.weight(1f))
                     }
                 }
             }

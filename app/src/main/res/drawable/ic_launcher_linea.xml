@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo de una tinta de Stitch (Logos/): para los iconos con el color del tema. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.88" android:scaleY="0.88">
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M30,30h28a4,4 0,0 1 4,4v40a4,4 0,0 1 -4,4h-28a4,4 0,0 1 -4,-4v-40a4,4 0,0 1 4,-4z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M34,40V68" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M42,40V52" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M42,58V68" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M50,40V68" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M62,41H78C80.21,41 82,42.79 82,45V63C82,65.21 80.21,67 78,67H62" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2.6" android:strokeLineCap="butt" android:strokeLineJoin="round" android:pathData="M62,49H82" />
+    </group>
+</vector>

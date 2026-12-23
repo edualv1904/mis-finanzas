@@ -1,23 +1,19 @@
 package com.misfinanzas.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.misfinanzas.Respaldo
@@ -44,7 +40,6 @@ fun DialogoRespaldo(onCerrar: () -> Unit) {
     val scope = rememberCoroutineScope()
     var aviso by remember { mutableStateOf<String?>(null) }
     var buscandoRed by remember { mutableStateOf(false) }
-    val apagado = MaterialTheme.colorScheme.onSurfaceVariant
 
     fun respaldarCon(token: String) {
         scope.launch {
@@ -83,53 +78,49 @@ fun DialogoRespaldo(onCerrar: () -> Unit) {
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onCerrar,
-        title = { Text("Respaldo en Drive") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Formulario(
+        "Respaldo en Drive", onCerrar, boton = if (Respaldo.conectado) "Respaldar ahora" else "Conectar Drive",
+        habilitado = !Respaldo.trabajando, onGuardar = ::conectarYRespaldar,
+    ) {
+        Tarjeta(espacio = 4.dp) {
+            Rotulo("Último respaldo")
+            Text(
+                when {
+                    Respaldo.trabajando -> "Subiendo…"
+                    Respaldo.ultimo == 0L -> "Aún no hay respaldo"
+                    else -> Instant.ofEpochMilli(Respaldo.ultimo).atZone(ZoneId.systemDefault()).format(fmtRespaldo).replaceFirstChar { it.uppercase() }
+                },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Detalle(if (Respaldo.conectado) "Drive conectado" else "Sin conectar a Drive")
+        }
+        (aviso ?: Respaldo.error)?.let {
+            val bien = it.startsWith("Listo")
+            Tarjeta(color = if (bien) IngresoFondo else MaterialTheme.colorScheme.errorContainer, margen = 14.dp) {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = if (bien) IngresoSobreFondo else MaterialTheme.colorScheme.onErrorContainer)
+            }
+        }
+        Campo("WiFi de casa") {
+            Tarjeta(espacio = 12.dp) {
                 Text(
-                    "Cada sábado, cuando estés en el WiFi de casa, se sube una copia de tus movimientos a la carpeta " +
-                        "\"${Respaldo.NOMBRE_CARPETA}\" de tu Drive. Se guardan las últimas ${Respaldo.CONSERVAR} semanas.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    Respaldo.redCasa ?: "Sin elegir: conéctate al WiFi de tu casa y toca el botón", style = MaterialTheme.typography.bodyMedium,
+                    color = if (Respaldo.redCasa == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 )
-                Column {
-                    Text("Último respaldo", style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        if (Respaldo.trabajando) "Subiendo…" else resumenRespaldo(),
-                        style = MaterialTheme.typography.bodyMedium, color = apagado,
-                    )
-                }
-                Column {
-                    Text("WiFi de casa", style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        Respaldo.redCasa ?: "Sin elegir: conéctate al WiFi de tu casa y toca el botón",
-                        style = MaterialTheme.typography.bodyMedium, color = apagado,
-                    )
-                    OutlinedButton(enabled = !buscandoRed, onClick = {
-                        buscandoRed = true
-                        aviso = null
-                        scope.launch {
-                            val red = Respaldo.redActual(ctx)
-                            if (red == null) aviso = "No veo a qué WiFi estás conectado. Revisa que el WiFi y la ubicación estén encendidos."
-                            else Respaldo.ponerRedCasa(ctx, red)
-                            buscandoRed = false
-                        }
-                    }) { Text("Usar el WiFi actual") }
-                }
-                (aviso ?: Respaldo.error)?.let {
-                    Text(
-                        it, style = MaterialTheme.typography.bodySmall,
-                        color = if (it.startsWith("Listo")) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                    )
-                }
+                BotonBorde(if (buscandoRed) "Buscando…" else "Usar el WiFi actual", {
+                    buscandoRed = true
+                    aviso = null
+                    scope.launch {
+                        val red = Respaldo.redActual(ctx)
+                        if (red == null) aviso = "No veo a qué WiFi estás conectado. Revisa que el WiFi y la ubicación estén encendidos."
+                        else Respaldo.ponerRedCasa(ctx, red)
+                        buscandoRed = false
+                    }
+                }, Modifier.fillMaxWidth(), habilitado = !buscandoRed)
             }
-        },
-        confirmButton = {
-            Button(enabled = !Respaldo.trabajando, onClick = ::conectarYRespaldar) {
-                Text(if (Respaldo.conectado) "Respaldar ahora" else "Conectar Drive")
-            }
-        },
-        dismissButton = { TextButton(onClick = onCerrar) { Text("Cerrar") } },
-    )
+        }
+        Detalle(
+            "Cada sábado, cuando estés en el WiFi de casa, se sube una copia de tus movimientos a la carpeta " +
+                "\"${Respaldo.NOMBRE_CARPETA}\" de tu Drive. Se guardan las últimas ${Respaldo.CONSERVAR} semanas.",
+        )
+    }
 }

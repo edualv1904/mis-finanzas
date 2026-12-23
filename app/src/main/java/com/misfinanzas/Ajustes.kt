@@ -16,6 +16,8 @@ object Ajustes {
     private const val MODO_OSCURO = "modo_oscuro"
     private const val SIN_AVISO_UBICACION = "sin_aviso_ubicacion"
 
+    private const val ORDEN_TARJETAS = "orden_tarjetas"
+
     private var cargado = false
 
     /** Pedir huella, rostro o PIN al abrir la app. Activado de fábrica. */
@@ -38,6 +40,10 @@ object Ajustes {
     var topes by mutableStateOf(emptyMap<String, Double>())
         private set
 
+    /** Nombres de las tarjetas en el orden en que las quieres ver; vacío = alfabético. */
+    var ordenTarjetas by mutableStateOf(emptyList<String>())
+        private set
+
     @Synchronized
     fun cargar(ctx: Context) {
         if (cargado) return
@@ -47,6 +53,7 @@ object Ajustes {
         modoOscuro = p.getBoolean(MODO_OSCURO, false)
         sinAvisoUbicacion = p.getBoolean(SIN_AVISO_UBICACION, false)
         topes = Topes.todos.associate { t -> t.id to (p.getString("tope_${t.id}", null)?.toDoubleOrNull() ?: t.inicial) }
+        ordenTarjetas = p.getString(ORDEN_TARJETAS, null).orEmpty().split("\n").filter { it.isNotEmpty() }
         cargado = true
     }
 
@@ -69,6 +76,15 @@ object Ajustes {
         sinAvisoUbicacion = true
         ctx.getSharedPreferences(ARCHIVO, Context.MODE_PRIVATE).edit().putBoolean(SIN_AVISO_UBICACION, true).apply()
     }
+
+    fun cambiarOrdenTarjetas(ctx: Context, nombres: List<String>) {
+        ordenTarjetas = nombres
+        ctx.getSharedPreferences(ARCHIVO, Context.MODE_PRIVATE).edit().putString(ORDEN_TARJETAS, nombres.joinToString("\n")).apply()
+    }
+
+    /** [lista] en el orden que elegiste; lo que no has acomodado (una tarjeta nueva) va al final, como venía. */
+    fun <T> enOrden(lista: List<T>, orden: List<String>, nombre: (T) -> String): List<T> =
+        lista.sortedBy { orden.indexOf(nombre(it)).let { i -> if (i < 0) Int.MAX_VALUE else i } }
 
     fun tope(t: Topes.Tope): Double = topes[t.id] ?: t.inicial
 

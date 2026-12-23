@@ -19,6 +19,7 @@ import androidx.work.WorkerParameters
 import com.misfinanzas.data.Acuerdo
 import com.misfinanzas.data.Cobro
 import com.misfinanzas.data.FinanzasDb
+import com.misfinanzas.data.Transaccion
 import com.misfinanzas.ui.dinero
 import java.time.YearMonth
 import java.time.ZoneId
@@ -85,6 +86,39 @@ object Cobros {
         (1 until (1 shl g.size)).any { bits ->
             cubreVarios(abono, g.filterIndexed { i, _ -> bits and (1 shl i) != 0 })
         }
+
+    /** Un depósito que parece ser el pago de alguien. [varios]: cubre a dos o más a la vez; si no, es de uno de [candidatos]. */
+    data class Deposito(val t: Transaccion, val candidatos: List<Cobro>, val varios: Boolean)
+
+    /**
+     * Depósitos por confirmar, uno por movimiento: primero los que cuadran con un solo pendiente (el más
+     * reciente de cada quien) y luego los que cubren a varios del mismo concepto. [fuera]: movimientos
+     * que ya se ligaron o de los que dijiste "No es esto".
+     */
+    fun depositos(pendientes: List<Cobro>, ingresos: List<Transaccion>, fuera: Set<Long>, conceptoDe: (Cobro) -> String?): List<Deposito> {
+        val libres = ingresos.filter { it.id !in fuera }
+        fun vigente(t: Transaccion, c: Cobro) = t.fecha >= c.vence - 25L * DIA_MS
+        val solos = pendientes
+            .mapNotNull { c -> libres.firstOrNull { coincide(it.monto, c.monto) && vigente(it, c) }?.let { it to c } }
+            .groupBy({ it.first }, { it.second })
+            .map { (t, l) -> Deposito(t, l, varios = false) }
+        val juntos = libres.mapNotNull { t ->
+            val vigentes = pendientes.filter { vigente(t, it) }
+            if (vigentes.any { coincide(t.monto, it.monto) }) null
+            else gruposParaDeposito(t.monto, vigentes, conceptoDe).firstOrNull()?.let { Deposito(t, it, varios = true) }
+        }
+        return (solos + juntos).sortedByDescending { it.t.fecha }
+    }
+
+    private const val PREFS = "cobros"
+
+    /** Depósitos de los que ya dijiste "No es esto" (para no volver a preguntar). */
+    fun descartados(ctx: Context): Set<Long> =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("no_son_pago", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+
+    fun descartar(ctx: Context, transaccionId: Long) =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putStringSet("no_son_pago", (descartados(ctx) + transaccionId).map { it.toString() }.toSet()).apply()
 
     fun atrasado(c: Cobro, ahora: Long): Boolean = c.pagado == null && ahora - c.vence > GRACIA_DIAS * DIA_MS
 
@@ -163,7 +197,7 @@ object Cobros {
         notificar(
             ctx, 2,
             "¿Te pagaron? Llegó ${dinero(monto, mostrar = true)}",
-            "Puede ser de ${nombres.take(3).joinToString(", ")}. Tócalo para marcarlo en Me deben.",
+            "Puede ser de ${nombres.take(3).joinToString(", ")}. Tócalo para confirmarlo en Personas.",
         )
     }
 

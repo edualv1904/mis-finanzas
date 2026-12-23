@@ -1,5 +1,8 @@
 package com.misfinanzas.widget
 
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.LocalSize
+import androidx.compose.ui.unit.DpSize
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -53,6 +56,7 @@ import java.time.temporal.TemporalAdjusters
 import java.time.ZoneId
 
 class FinanzasWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Responsive(setOf(CHICO, ALTO))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         Ajustes.cargar(context)
@@ -80,13 +84,18 @@ class FinanzasWidget : GlanceAppWidget() {
     private fun Contenido(totalSemana: Double, totalHoy: Double) {
         val tinta = ColorProvider(Tinta)
         val suave = ColorProvider(TintaSuave)
+        val alto = LocalSize.current.height >= ALTO.height // cabe el nombre de cada atajo
         Column(GlanceModifier.fillMaxSize().background(Color.White).cornerRadius(20.dp).padding(14.dp)) {
-            Column(GlanceModifier.fillMaxWidth().clickable(actionStartActivity<MainActivity>())) {
-                Text("Gastado esta semana", style = TextStyle(color = suave, fontSize = 12.sp))
-                Text(dinero(totalSemana), style = TextStyle(color = tinta, fontSize = 24.sp, fontWeight = FontWeight.Bold))
-                Text("Hoy ${dinero(totalHoy)}", style = TextStyle(color = suave, fontSize = 12.sp))
+            Row(GlanceModifier.fillMaxWidth().clickable(actionStartActivity<MainActivity>()), verticalAlignment = Alignment.Top) {
+                Column(GlanceModifier.defaultWeight()) {
+                    Text("Gastado esta semana", style = TextStyle(color = suave, fontSize = 12.sp, fontWeight = FontWeight.Medium))
+                    Text(dinero(totalSemana), maxLines = 1, style = TextStyle(color = tinta, fontSize = 26.sp, fontWeight = FontWeight.Bold))
+                }
+                Box(GlanceModifier.cornerRadius(12.dp).background(Gris).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                    Text("Hoy ${dinero(totalHoy)}", maxLines = 1, style = TextStyle(color = suave, fontSize = 12.sp))
+                }
             }
-            Spacer(GlanceModifier.height(10.dp))
+            Spacer(if (alto) GlanceModifier.defaultWeight() else GlanceModifier.height(10.dp))
             Row(GlanceModifier.fillMaxWidth()) {
                 ATAJOS.forEachIndexed { i, nombre ->
                     val estilo = Iconos.de(nombre)
@@ -94,9 +103,9 @@ class FinanzasWidget : GlanceAppWidget() {
                     Box(
                         GlanceModifier
                             .defaultWeight()
-                            .height(40.dp)
-                            .cornerRadius(12.dp)
-                            .background(estilo.color.copy(alpha = 0.12f))
+                            .height(if (alto) 68.dp else 40.dp)
+                            .cornerRadius(if (alto) 16.dp else 12.dp)
+                            .background(Gris)
                             .clickable(
                                 actionStartActivity<CapturaRapidaActivity>(
                                     actionParametersOf(KEY_CATEGORIA to nombre)
@@ -104,21 +113,24 @@ class FinanzasWidget : GlanceAppWidget() {
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Image(
-                            provider = ImageProvider(estilo.icono),
-                            contentDescription = nombre,
-                            colorFilter = ColorFilter.tint(ColorProvider(estilo.color)),
-                            modifier = GlanceModifier.size(20.dp),
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Image(
+                                provider = ImageProvider(estilo.icono),
+                                contentDescription = nombre,
+                                colorFilter = ColorFilter.tint(tinta),
+                                modifier = GlanceModifier.size(20.dp),
+                            )
+                            if (alto) Text(nombre, GlanceModifier.padding(top = 6.dp), maxLines = 1, style = TextStyle(color = tinta, fontSize = 10.sp, fontWeight = FontWeight.Medium))
+                        }
                     }
                 }
             }
-            Spacer(GlanceModifier.height(6.dp))
+            Spacer(if (alto) GlanceModifier.defaultWeight() else GlanceModifier.height(6.dp))
             Box(
                 GlanceModifier
                     .fillMaxWidth()
-                    .height(40.dp)
-                    .cornerRadius(12.dp)
+                    .height(if (alto) 48.dp else 40.dp)
+                    .cornerRadius(if (alto) 24.dp else 20.dp)
                     .background(Tinta)
                     .clickable(actionStartActivity<CapturaRapidaActivity>()),
                 contentAlignment = Alignment.Center,
@@ -129,6 +141,11 @@ class FinanzasWidget : GlanceAppWidget() {
     }
 
     private companion object {
+        val CHICO = DpSize(180.dp, 110.dp)
+        val ALTO = DpSize(250.dp, 220.dp)
+
+        /** Gris de las fichas del diseño (los widgets siempre van en claro). */
+        val Gris = Color(0xFFF4F5F7)
         val ATAJOS = listOf("Comida", "Súper", "Transporte", "Gasolina")
         val KEY_CATEGORIA = ActionParameters.Key<String>(CapturaRapidaActivity.EXTRA_CATEGORIA)
     }

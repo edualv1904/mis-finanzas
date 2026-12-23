@@ -2,28 +2,22 @@ package com.misfinanzas.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import com.misfinanzas.Personas
+import com.misfinanzas.R
 
 /** Si conoces a más de esta gente, sin escribir nada se ven solo las primeras. */
 private const val MAX_SIN_BUSCAR = 12
@@ -33,7 +27,6 @@ private const val MAX_SIN_BUSCAR = 12
  * que las categorías. Al escribir se filtran y sugiere la parecida ("Anaa" → Ana), para no terminar
  * con cuatro Anas; si es alguien nuevo, "Agregar «nombre»". Con [varias] se eligen varias personas.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CampoPersonas(
     elegidas: List<String>,
@@ -70,32 +63,26 @@ fun CampoPersonas(
         onEscribiendo("")
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(etiqueta, style = MaterialTheme.typography.labelLarge)
-        OutlinedTextField(
-            texto,
-            { texto = it; onEscribiendo(it) },
-            Modifier.fillMaxWidth(),
-            placeholder = { Text(if (conocidas.isEmpty()) "Nombre" else "Buscar o escribir alguien nuevo") },
-            singleLine = true,
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            (elegidas + visibles).forEach { p ->
-                val elegida = clave(p) in elegidasClaves
-                FilterChip(
-                    selected = elegida,
-                    onClick = { tocar(p) },
-                    label = { Text(p) },
-                    leadingIcon = if (elegida) {
-                        { Icon(Icons.Default.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
-                    } else null,
-                )
-            }
-            if (nueva != null) AssistChip(
-                onClick = { tocar(nueva) },
-                label = { Text("Agregar «$nueva»") },
-                leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(FilterChipDefaults.IconSize)) },
+    // Con gente conocida basta tocar; el buscador sale con "Otra" (o de una vez si no conoces a nadie).
+    var buscando by remember { mutableStateOf(conocidas.isEmpty()) }
+    val foco = remember { FocusRequester() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(etiqueta, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (buscando) {
+            OutlinedTextField(
+                texto,
+                { texto = it; onEscribiendo(it) },
+                Modifier.fillMaxWidth().focusRequester(foco),
+                placeholder = { Text(if (conocidas.isEmpty()) "Nombre" else "Buscar o escribir alguien nuevo") },
+                singleLine = true,
             )
+            if (conocidas.isNotEmpty()) LaunchedEffect(Unit) { runCatching { foco.requestFocus() } }
+        }
+        Fichas {
+            (elegidas + visibles).forEach { p -> Ficha(p, clave(p) in elegidasClaves, { tocar(p) }, conPalomita = true) }
+            if (nueva != null) Ficha("Agregar «$nueva»", false, { tocar(nueva) }, icono = R.drawable.ic_agregar)
+            if (!buscando) Ficha("Otra", false, { buscando = true }, icono = R.drawable.ic_agregar)
         }
         if (texto.isBlank() && sugeridas.size > visibles.size) Text(
             "Escribe para ver a los demás (${sugeridas.size - visibles.size} más).",

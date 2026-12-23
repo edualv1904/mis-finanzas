@@ -1,5 +1,7 @@
 package com.misfinanzas
 
+import com.misfinanzas.data.Deuda
+import com.misfinanzas.data.Transaccion
 import com.misfinanzas.data.DeudaMov
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,5 +40,21 @@ class DeudasTest {
         assertFalse(Deudas.tocaPreguntar(LocalDateTime.of(2026, 11, 21, 19, 0), null, true))       // ya anotó sesión
         // La semana siguiente vuelve a preguntar.
         assertTrue(Deudas.tocaPreguntar(LocalDateTime.of(2026, 11, 28, 19, 0), semana, false))
+    }
+
+    private fun deposito(id: Long, monto: Double, fecha: Long, comercio: String = "Transferencia") =
+        Transaccion(id = id, monto = monto, comercio = comercio, tarjeta = "BBVA Débito", fecha = fecha, categoria = "Otros", fuente = "bbva")
+
+    @Test fun posiblesAbonos() {
+        val d = Deuda(id = 1, persona = "Raúl Díaz", creada = 1_000_000_000L)
+        val t = listOf(deposito(1, 500.0, 1_000_000_100L), deposito(2, 5_000.0, 1_000_000_100L), deposito(3, 200.0, 1L))
+        assertEquals(listOf(1L), Deudas.posiblesAbonos(d, 1_000.0, t, emptySet()).map { it.id })
+        assertTrue(Deudas.posiblesAbonos(d, 1_000.0, t, setOf(1L)).isEmpty())
+        assertTrue(Deudas.posiblesAbonos(d, 0.0, t, emptySet()).isEmpty())
+    }
+
+    @Test fun mencionaALaPersona() {
+        assertTrue(Deudas.mencionaA("Raúl Díaz", deposito(1, 500.0, 0, "Transferencia a RAUL D LOPEZ")))
+        assertFalse(Deudas.mencionaA("Ana", deposito(1, 500.0, 0, "Transferencia a MARIANA")))
     }
 }

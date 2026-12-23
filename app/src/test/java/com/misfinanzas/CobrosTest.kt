@@ -1,5 +1,6 @@
 package com.misfinanzas
 
+import com.misfinanzas.data.Transaccion
 import com.misfinanzas.data.Cobro
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,7 +26,7 @@ class CobrosTest {
 
     @Test
     fun parejaPagaDosPartesJuntas() {
-        val spotify = (1L..4L).map { Cobro(id = it, acuerdoId = it, mes = "2026-11", numero = 1, monto = 39.83, vence = 0) }
+        val spotify = (1L..4L).map { Cobro(id = it, acuerdoId = it, mes = "2026-11", numero = 1, monto = 39.90, vence = 0) }
         val compu = Cobro(id = 9, acuerdoId = 9, mes = "2026-11", numero = 9, monto = 1000.00, vence = 0)
         val concepto = { c: Cobro -> if (c.acuerdoId == 9L) "Compu" else "Spotify" }
         // $80 = dos partes de Spotify: sale el grupo de Spotify (tú eliges quiénes), no la compu.
@@ -57,8 +58,8 @@ class CobrosTest {
     @Test
     fun transferenciaQueCoincide() {
         assertTrue(Cobros.coincide(1001.0, 1000.00))
-        assertTrue(Cobros.coincide(40.0, 39.83))
-        assertFalse(Cobros.coincide(100.0, 39.83))
+        assertTrue(Cobros.coincide(40.0, 39.90))
+        assertFalse(Cobros.coincide(100.0, 39.90))
         assertFalse(Cobros.coincide(1050.0, 1000.00))
     }
 
@@ -71,5 +72,26 @@ class CobrosTest {
         assertFalse("ya avisó hace poco", Cobros.toca(c.copy(ultimoAviso = 4 * dia), 6 * dia))
         assertTrue("repite a la semana", Cobros.toca(c.copy(ultimoAviso = 4 * dia), 11 * dia))
         assertFalse("pagado", Cobros.atrasado(c.copy(pagado = dia), 30 * dia))
+    }
+
+    private fun deposito(id: Long, monto: Double, fecha: Long, comercio: String = "Transferencia") =
+        Transaccion(id = id, monto = monto, comercio = comercio, tarjeta = "BBVA Débito", fecha = fecha, categoria = "Otros", fuente = "bbva")
+
+    @Test fun depositosPorConfirmar() {
+        val dia = 86_400_000L
+        val vence = 100 * dia
+        fun c(id: Long, monto: Double) = Cobro(id = id, acuerdoId = id, mes = "2026-12", numero = 1, monto = monto, vence = vence)
+        val iguales = listOf(c(1, 40.0), c(2, 40.0), c(3, 40.0))
+        val concepto = { _: Cobro -> "Spotify" }
+        // Un depósito de 40: puede ser de cualquiera de los tres, una sola tarjeta para elegir.
+        Cobros.depositos(iguales, listOf(deposito(9, 40.0, vence)), emptySet(), concepto).single().let {
+            assertFalse(it.varios); assertEquals(3, it.candidatos.size)
+        }
+        // Uno de 80 cubre a dos.
+        assertTrue(Cobros.depositos(iguales, listOf(deposito(9, 80.0, vence)), emptySet(), concepto).single().varios)
+        // "No es esto" o ya ligado: no se vuelve a preguntar.
+        assertTrue(Cobros.depositos(iguales, listOf(deposito(9, 40.0, vence)), setOf(9L), concepto).isEmpty())
+        // Muy anterior a la fecha de cobro: no es ese pago.
+        assertTrue(Cobros.depositos(iguales, listOf(deposito(9, 40.0, vence - 40 * dia)), emptySet(), concepto).isEmpty())
     }
 }

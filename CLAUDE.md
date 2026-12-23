@@ -26,4 +26,5 @@ Responder en español. Toda la documentación del proyecto está en README.md.
   pantallas usar los colores de `MaterialTheme`; los fijos, con `.legible()`. Sin emojis, iconos Material outlined como vector drawables en `res/drawable`.
   El color solo significa algo: verde = ingreso, rojo = alerta. Logo de cada banco = icono de su app
   instalada.
+- Pantallas nuevas: armarlas con las piezas de `ui/Componentes.kt` (`Formulario` a pantalla completa, `Tarjeta`, `BotonPrincipal`…).
 - `importar_estados.py` lee las reglas de categoría directo de `Categorias.kt`.

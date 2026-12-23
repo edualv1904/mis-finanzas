@@ -1,20 +1,17 @@
 package com.misfinanzas.ui
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.misfinanzas.R
 
@@ -22,16 +19,16 @@ import com.misfinanzas.R
 @Composable
 fun PantallaBloqueo(onDesbloquear: () -> Unit) {
     Surface(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(painterResource(R.drawable.ic_lock), contentDescription = null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(16.dp))
-            Text("Mis Finanzas", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(24.dp))
-            Button(onClick = onDesbloquear) { Text("Desbloquear") }
+        Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(24.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+            CirculoIcono(R.drawable.ic_lock, 64.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Mis Finanzas", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "Usa tu huella, rostro o PIN para ver tus saldos.", textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            BotonPrincipal("Desbloquear", onDesbloquear, Modifier.widthIn(min = 200.dp), alto = 52.dp)
         }
     }
 }

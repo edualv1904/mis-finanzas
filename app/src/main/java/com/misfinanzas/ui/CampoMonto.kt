@@ -1,7 +1,10 @@
 package com.misfinanzas.ui
 
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,7 +33,10 @@ fun CampoMonto(
     ayuda: String? = null,
     error: Boolean = false,
     habilitado: Boolean = true,
+    /** El monto principal de un formulario: cifra grande y borde marcado. */
+    grande: Boolean = false,
 ) {
+    val cifra = if (grande) MaterialTheme.typography.displaySmall else LocalTextStyle.current
     var enfocado by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = valor,
@@ -43,7 +49,14 @@ fun CampoMonto(
             }
         },
         label = etiqueta?.let { { Text(it) } },
-        prefix = { Text("$") },
+        textStyle = cifra,
+        shape = if (grande) MaterialTheme.shapes.medium else OutlinedTextFieldDefaults.shape,
+        colors = if (grande) OutlinedTextFieldDefaults.colors(
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) else OutlinedTextFieldDefaults.colors(),
+        prefix = { Text("$", style = cifra, color = MaterialTheme.colorScheme.onSurfaceVariant) },
         supportingText = ayuda?.let { { Text(it) } },
         isError = error,
         enabled = habilitado,

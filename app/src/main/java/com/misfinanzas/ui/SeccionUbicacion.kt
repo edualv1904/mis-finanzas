@@ -5,17 +5,12 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,7 +29,6 @@ import com.misfinanzas.Ubicacion
 import kotlinx.coroutines.launch
 
 /** Dónde fue un movimiento: verlo en Google Maps, ponerlo con tu ubicación actual o quitarlo. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SeccionUbicacion(
     lat: Double?,
@@ -70,35 +64,34 @@ fun SeccionUbicacion(
         else aviso = "Sin permiso de ubicación no puedo saber dónde estás."
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Ubicación", style = MaterialTheme.typography.labelLarge)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_location_on), contentDescription = null, Modifier.size(18.dp), tint = apagado)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                when {
-                    buscando -> "Buscando dónde estás…"
-                    lat == null || lon == null -> "Sin ubicación"
-                    else -> lugar ?: "%.5f, %.5f".format(lat, lon)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (lat == null) apagado else MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        aviso?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (lat != null && lon != null) {
-                OutlinedButton(onClick = {
+    Campo("Ubicación") {
+        Tarjeta(espacio = 12.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_location_on), contentDescription = null, Modifier.size(20.dp), tint = apagado)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    when {
+                        buscando -> "Buscando dónde estás…"
+                        lat == null || lon == null -> "Sin ubicación"
+                        else -> lugar ?: "%.5f, %.5f".format(lat, lon)
+                    },
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                    color = if (lat == null) apagado else MaterialTheme.colorScheme.onSurface,
+                )
+                if (lat != null) BotonTexto("Quitar", { onCambio(null, null, null) })
+            }
+            aviso?.let { Detalle(it, color = MaterialTheme.colorScheme.error) }
+            Fichas {
+                BotonBorde(if (lat == null) "Usar dónde estoy" else "Cambiar a donde estoy", {
+                    if (Ubicacion.hayPermiso(ctx)) usarActual()
+                    else pedirPermiso.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                }, habilitado = !buscando)
+                if (BuildConfig.HAY_MAPA) BotonBorde("Elegir en el mapa", { eligiendo = true })
+                if (lat != null && lon != null) BotonBorde("Ver en Google Maps", {
                     val q = Uri.encode("$lat,$lon($etiqueta)")
                     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$q")))
-                }) { Text("Ver en Google Maps") }
+                })
             }
-            OutlinedButton(enabled = !buscando, onClick = {
-                if (Ubicacion.hayPermiso(ctx)) usarActual()
-                else pedirPermiso.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-            }) { Text(if (lat == null) "Usar dónde estoy" else "Cambiar a dónde estoy") }
-            if (BuildConfig.HAY_MAPA) OutlinedButton(onClick = { eligiendo = true }) { Text("Elegir en el mapa") }
-            if (lat != null) OutlinedButton(onClick = { onCambio(null, null, null) }) { Text("Quitar") }
         }
     }
 

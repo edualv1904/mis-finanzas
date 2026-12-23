@@ -1,19 +1,11 @@
 package com.misfinanzas.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,7 +28,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -44,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.misfinanzas.Meses
+import com.misfinanzas.R
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -59,7 +51,6 @@ fun nuevaTransaccion(categoria: String = "Otros") = Transaccion(
     fuente = "manual",
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DialogoTransaccion(
     inicial: Transaccion,
@@ -80,11 +71,6 @@ fun DialogoTransaccion(
 ) {
     val esNueva = inicial.id == 0L
     var modo by remember { mutableStateOf(Modo.EDITAR) }
-    when (modo) {
-        Modo.MESES -> return DialogoMeses(inicial.monto, onAceptar = { m, p -> onPasarAMeses?.invoke(m, p) }, onCerrar = { modo = Modo.EDITAR })
-        Modo.DUPLICADO -> return DialogoDuplicado(inicial, buscarDuplicados!!, onDuplicadoDe, onCerrar = { modo = Modo.EDITAR })
-        Modo.EDITAR -> Unit
-    }
     var monto by remember { mutableStateOf(if (esNueva) "" else "%.2f".format(inicial.monto)) }
     var comercio by remember { mutableStateOf(inicial.comercio) }
     var tarjeta by remember { mutableStateOf(inicial.tarjeta) }
@@ -122,92 +108,83 @@ fun DialogoTransaccion(
     val montoValido = monto.replace(",", "").toDoubleOrNull()?.takeIf { it > 0 }
     val sugerenciasTarjeta = (listOf("Efectivo") + tarjetasConocidas).distinct()
 
-    AlertDialog(
-        onDismissRequest = onCerrar,
-        title = { Text(if (esNueva) "Nuevo movimiento" else "Editar movimiento") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(Tipos.GASTO to "Gasto", Tipos.INGRESO to "Ingreso", Tipos.TRANSFERENCIA to "Transferencia")
-                        .forEach { (valor, texto) -> FilterChip(tipo == valor, { tipo = valor }, label = { Text(texto) }) }
-                }
-                CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth().focusRequester(focoMonto), etiqueta = "Monto")
-                OutlinedTextField(comercio, { comercio = it }, Modifier.fillMaxWidth(), label = { Text("Concepto / comercio") }, singleLine = true)
-                OutlinedTextField(tarjeta, { tarjeta = it }, Modifier.fillMaxWidth(), label = { Text("Tarjeta / método") }, singleLine = true)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    sugerenciasTarjeta.forEach { s ->
-                        FilterChip(tarjeta == s, { tarjeta = s }, label = { Text(s) })
-                    }
-                }
-                Text("Categoría", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Categorias.todas.forEach { c ->
-                        FilterChip(categoria == c, { categoria = c }, label = { Text(c) })
-                    }
-                }
-                OutlinedTextField(nota, { nota = it }, Modifier.fillMaxWidth(), label = { Text("Nota") })
-                if (tipo == Tipos.GASTO || lat != null) {
-                    SeccionUbicacion(lat, lon, lugar, etiqueta = comercio.ifBlank { "Gasto" }, onCambio = { a, b, c ->
-                        lat = a; lon = b; lugar = c
-                    })
-                }
-                if (inicial.tipo == Tipos.MSI) {
-                    Text(
-                        "Compra a meses: lo que suma son sus mensualidades. El desglose está en Tarjetas.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (inicial.fuente == Meses.FUENTE) {
-                    Text(
-                        "Mensualidad ${inicial.nota} de una compra a meses.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (inicial.tipo == Tipos.MSI && onQuitarMeses != null) {
-                        OutlinedButton(onClick = onQuitarMeses) { Text("Quitar meses") }
-                    } else if (onPasarAMeses != null) {
-                        OutlinedButton(onClick = { modo = Modo.MESES }) { Text("Pasar a meses") }
-                    }
-                    if (buscarDuplicados != null) {
-                        OutlinedButton(onClick = { modo = Modo.DUPLICADO }) { Text("Es duplicado") }
-                    }
-                    if (onCompartir != null) {
-                        OutlinedButton(onClick = onCompartir) { Text(if (enGrupo != null) "Cambiar reparto" else "Agregar a un split") }
-                    }
-                }
-                if (enGrupo != null) Text(enGrupo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Lo básico siempre a la vista; nota y ubicación solo si ya traen algo o si las pides.
+    var detalles by remember { mutableStateOf(!esNueva && (inicial.nota.isNotBlank() || inicial.lat != null)) }
+    var otraTarjeta by remember { mutableStateOf(tarjeta !in sugerenciasTarjeta) }
+    var todasCategorias by remember { mutableStateOf(false) }
+    var borrando by remember { mutableStateOf(false) }
+
+    Formulario(
+        if (esNueva) "Agregar movimiento" else "Editar movimiento", onCerrar, habilitado = montoValido != null && comercio.isNotBlank(),
+        onGuardar = {
+            onGuardar(
+                inicial.copy(
+                    monto = montoValido!!,
+                    comercio = comercio.trim(),
+                    tarjeta = tarjeta.trim().ifEmpty { "Efectivo" },
+                    categoria = categoria,
+                    nota = nota.trim(),
+                    tipo = tipo,
+                    lat = lat,
+                    lon = lon,
+                    lugar = lugar,
+                )
+            )
+        },
+    ) {
+        Segmentos(listOf(Tipos.GASTO to "Gasto", Tipos.INGRESO to "Ingreso", Tipos.TRANSFERENCIA to "Transferencia"), tipo, { tipo = it })
+        Campo("Cuánto") { CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth().focusRequester(focoMonto), grande = true) }
+        if (inicial.tipo == Tipos.MSI) Detalle("Compra a meses: lo que suma son sus mensualidades. El desglose está en Tarjetas.")
+        if (inicial.fuente == Meses.FUENTE) Detalle("Mensualidad ${inicial.nota} de una compra a meses.")
+        Campo("Dónde o qué fue") {
+            OutlinedTextField(comercio, { comercio = it }, Modifier.fillMaxWidth(), placeholder = { Text("Tacos, gasolina, súper…") }, singleLine = true)
+        }
+        Campo("Con qué") {
+            Fichas {
+                sugerenciasTarjeta.forEach { s -> Ficha(s, tarjeta == s && !otraTarjeta, { tarjeta = s; otraTarjeta = false }, conPalomita = true) }
+                Ficha("Otra", otraTarjeta, { if (!otraTarjeta) tarjeta = ""; otraTarjeta = true })
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = montoValido != null && comercio.isNotBlank(),
-                onClick = {
-                    onGuardar(
-                        inicial.copy(
-                            monto = montoValido!!,
-                            comercio = comercio.trim(),
-                            tarjeta = tarjeta.trim().ifEmpty { "Efectivo" },
-                            categoria = categoria,
-                            nota = nota.trim(),
-                            tipo = tipo,
-                            lat = lat,
-                            lon = lon,
-                            lugar = lugar,
-                        )
-                    )
-                },
-            ) { Text("Guardar") }
-        },
-        dismissButton = {
-            Row {
-                if (!esNueva) TextButton(onClick = onEliminar) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = onCerrar) { Text("Cancelar") }
+            if (otraTarjeta) OutlinedTextField(tarjeta, { tarjeta = it }, Modifier.fillMaxWidth(), placeholder = { Text("Nombre de la tarjeta o método") }, singleLine = true)
+        }
+        Campo("Categoría") {
+            // Las primeras y la elegida; "Ver todas" muestra el resto.
+            val cortas = Categorias.todas.take(7)
+            val visibles = if (todasCategorias) Categorias.todas else (cortas + categoria).distinct()
+            Fichas {
+                visibles.forEach { c -> Ficha(c, categoria == c, { categoria = c }, icono = Iconos.de(c).icono) }
+                if (!todasCategorias && Categorias.todas.any { it !in visibles }) Ficha("Ver todas", false, { todasCategorias = true })
             }
-        },
-    )
+        }
+        if (!detalles) Tarjeta(margen = 0.dp) {
+            FilaAccion("Más detalles", if (lat != null) "Nota · ${lugar ?: "con ubicación"}" else "Nota y ubicación", icono = R.drawable.ic_location_on, onClick = { detalles = true })
+        } else {
+            Campo("Nota") { OutlinedTextField(nota, { nota = it }, Modifier.fillMaxWidth(), placeholder = { Text("Opcional") }) }
+            if (tipo == Tipos.GASTO || lat != null) SeccionUbicacion(lat, lon, lugar, etiqueta = comercio.ifBlank { "Gasto" }, onCambio = { a, b, c ->
+                lat = a; lon = b; lugar = c
+            })
+        }
+        val acciones = buildList<@Composable () -> Unit> {
+            if (onCompartir != null) add {
+                FilaAccion(if (enGrupo != null) "Cambiar reparto" else "Agregar a un split", enGrupo ?: "Divide el gasto; en tu mes cuenta solo tu parte", R.drawable.ic_people, onClick = onCompartir)
+            }
+            if (inicial.tipo == Tipos.MSI && onQuitarMeses != null) add { FilaAccion("Quitar meses", "Vuelve a contar completa en su fecha", R.drawable.ic_credit_card, onClick = onQuitarMeses) }
+            else if (onPasarAMeses != null) add { FilaAccion("Pasar a meses", "Reparte la compra en mensualidades", R.drawable.ic_credit_card, onClick = { modo = Modo.MESES }) }
+            if (buscarDuplicados != null) add { FilaAccion("Es duplicado", "Quita este y conserva el otro", R.drawable.ic_receipt_long, onClick = { modo = Modo.DUPLICADO }) }
+            if (!esNueva) add { FilaAccion("Eliminar", peligro = true, onClick = { borrando = true }) }
+        }
+        if (acciones.isNotEmpty()) Tarjeta(margen = 0.dp) {
+            acciones.forEachIndexed { i, accion ->
+                if (i > 0) Linea(Modifier.padding(horizontal = 16.dp))
+                accion()
+            }
+        }
+    }
+    when (modo) {
+        Modo.MESES -> FormularioMeses(inicial.monto, onAceptar = { m, p -> onPasarAMeses?.invoke(m, p) }, onCerrar = { modo = Modo.EDITAR })
+        Modo.DUPLICADO -> FormularioDuplicado(inicial, buscarDuplicados!!, onDuplicadoDe, onCerrar = { modo = Modo.EDITAR })
+        Modo.EDITAR -> Unit
+    }
+    if (borrando) Confirmar("¿Eliminar este movimiento?", "${inicial.comercio} · ${dinero(inicial.monto)}", "Eliminar", onEliminar) { borrando = false }
 }
 
 private enum class Modo { EDITAR, MESES, DUPLICADO }
@@ -216,50 +193,35 @@ private val fmtMesAnio = DateTimeFormatter.ofPattern("MMMM yyyy", Locale("es", "
 private val fmtDiaHora = DateTimeFormatter.ofPattern("d MMM · HH:mm", Locale("es", "MX"))
 
 /** Número de mensualidades y el mes en que pagas la primera. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DialogoMeses(total: Double, onAceptar: (Int, YearMonth) -> Unit, onCerrar: () -> Unit) {
+private fun FormularioMeses(total: Double, onAceptar: (Int, YearMonth) -> Unit, onCerrar: () -> Unit) {
     var meses by remember { mutableIntStateOf(3) }
     var primerMes by remember { mutableStateOf(YearMonth.now().plusMonths(1)) }
     val montos = Meses.montos(total, meses)
-    AlertDialog(
-        onDismissRequest = onCerrar,
-        title = { Text("Pasar a meses") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Mensualidades", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(2, 3, 6, 9, 12, 18, 24).forEach { n ->
-                        FilterChip(meses == n, { meses = n }, label = { Text("$n") })
-                    }
-                }
-                Text("Primera mensualidad", style = MaterialTheme.typography.labelLarge)
+    val mes = { m: YearMonth -> m.format(fmtMesAnio) }
+    Formulario("Pasar a meses", onCerrar, boton = "Pasar a meses", onGuardar = { onAceptar(meses, primerMes) }) {
+        Tarjeta(espacio = 4.dp) {
+            Rotulo("Cada mes")
+            Text(dinero(montos.first()), style = MaterialTheme.typography.displaySmall)
+            Detalle("$meses pagos · ${dinero(total)} en total")
+        }
+        Campo("Mensualidades") { Fichas { listOf(2, 3, 6, 9, 12, 18, 24).forEach { n -> Ficha("$n", meses == n, { meses = n }) } } }
+        Campo("Primera mensualidad") {
+            Tarjeta(margen = 4.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { primerMes = primerMes.minusMonths(1) }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Mes anterior")
-                    }
-                    Text(primerMes.format(fmtMesAnio).replaceFirstChar { it.uppercase() }, Modifier.weight(1f), textAlign = TextAlign.Center)
-                    IconButton(onClick = { primerMes = primerMes.plusMonths(1) }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente")
-                    }
+                    IconButton(onClick = { primerMes = primerMes.minusMonths(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Mes anterior") }
+                    Text(mes(primerMes).replaceFirstChar { it.uppercase() }, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+                    IconButton(onClick = { primerMes = primerMes.plusMonths(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente") }
                 }
-                Text(
-                    "$meses pagos de ${dinero(montos.first())}, de ${primerMes.format(fmtMesAnio)} a " +
-                        "${primerMes.plusMonths(meses - 1L).format(fmtMesAnio)}. Cada uno se cuenta como gasto " +
-                        "de ese mes, en tu fecha límite de pago.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
-        },
-        confirmButton = { TextButton(onClick = { onAceptar(meses, primerMes) }) { Text("Pasar a meses") } },
-        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } },
-    )
+        }
+        Detalle("De ${mes(primerMes)} a ${mes(primerMes.plusMonths(meses - 1L))}. Cada una cuenta como gasto de su mes, en el corte que la cobra.")
+    }
 }
 
 /** Eliges cuál es el movimiento bueno; el que estás viendo se borra y no vuelve a entrar. */
 @Composable
-private fun DialogoDuplicado(
+private fun FormularioDuplicado(
     t: Transaccion,
     buscar: suspend () -> List<Transaccion>,
     onElegir: (Transaccion) -> Unit,
@@ -267,47 +229,29 @@ private fun DialogoDuplicado(
 ) {
     val candidatos by produceState<List<Transaccion>?>(null) { value = buscar() }
     var elegido by remember { mutableStateOf<Transaccion?>(null) }
-    val apagado = MaterialTheme.colorScheme.onSurfaceVariant
-    AlertDialog(
-        onDismissRequest = onCerrar,
-        title = { Text("¿Duplicado de cuál?") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                when {
-                    candidatos == null -> Text("Buscando…", color = apagado)
-                    candidatos!!.isEmpty() -> Text("No hay otro movimiento de ${dinero(t.monto)} tres días antes o después.")
-                    else -> {
-                        Text(
-                            "Elige el que se queda. Este (${t.comercio}) se borra y, si la notificación vuelve a llegar, no se registra otra vez.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = apagado,
-                        )
-                        candidatos!!.forEach { c ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { elegido = c }.padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected = elegido == c, onClick = { elegido = c })
-                                Column(Modifier.weight(1f)) {
-                                    Text(c.comercio, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        "${c.tarjeta} · ${diaHora(c.fecha)} · ${origen(c.fuente)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = apagado,
-                                    )
-                                }
-                                Text(dinero(c.monto))
+    Formulario("¿Duplicado de cuál?", onCerrar, boton = "Quitar duplicado", habilitado = elegido != null, onGuardar = { elegido?.let(onElegir) }) {
+        val lista = candidatos
+        when {
+            lista == null -> Detalle("Buscando…")
+            lista.isEmpty() -> Text("No hay otro movimiento de ${dinero(t.monto)} tres días antes o después.", style = MaterialTheme.typography.bodyMedium)
+            else -> {
+                Detalle("Elige el que se queda. Este (${t.comercio}) se borra y, si la notificación vuelve a llegar, no se registra otra vez.")
+                Tarjeta(margen = 0.dp) {
+                    lista.forEachIndexed { i, c ->
+                        if (i > 0) Linea(Modifier.padding(horizontal = 16.dp))
+                        Row(Modifier.fillMaxWidth().clickable { elegido = c }.padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = elegido == c, onClick = null)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(c.comercio, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Detalle("${c.tarjeta} · ${diaHora(c.fecha)} · ${origen(c.fuente)}")
                             }
+                            Text(dinero(c.monto), style = MaterialTheme.typography.titleSmall)
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = elegido != null, onClick = { onElegir(elegido!!) }) { Text("Quitar duplicado") }
-        },
-        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } },
-    )
+        }
+    }
 }
 
 private fun diaHora(millis: Long) =

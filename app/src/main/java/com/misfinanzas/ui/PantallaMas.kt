@@ -1,29 +1,23 @@
 package com.misfinanzas.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Arrangement
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.misfinanzas.Ajustes
@@ -45,102 +39,59 @@ fun PantallaMas(
     onRespaldo: () -> Unit,
 ) {
     Scaffold(topBar = { TopAppBar(title = { Text("Más") }) }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
-            Fila(
-                "Notificaciones por revisar",
-                if (sinRevisar > 0) "Avisos de tus bancos que no supe leer" else "Nada pendiente",
-                R.drawable.ic_notifications,
-                onClick = onNotificaciones,
-            ) {
-                if (sinRevisar > 0) Badge(
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    contentColor = MaterialTheme.colorScheme.onSecondary,
-                ) { Text("$sinRevisar") }
-            }
-            Separador()
-            Topes.todos.forEach { t ->
-                val tope = Ajustes.tope(t)
-                Fila(
-                    "Tope de ${t.frase}",
-                    if (tope > 0) "${dinero(tope, mostrar = true)} al mes" else "Sin alerta",
-                    if (t == Topes.APPS) R.drawable.ic_sports_esports else R.drawable.ic_restaurant,
-                    onClick = { onTope(t) },
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 8.dp, 16.dp, 32.dp),
+            Arrangement.spacedBy(24.dp),
+        ) {
+            Bloque("Lectura automática") {
+                FilaAccion(
+                    "Notificaciones por revisar", if (sinRevisar > 0) "Avisos de tus bancos que no supe leer" else "Nada pendiente",
+                    R.drawable.ic_notifications, flecha = sinRevisar == 0, onClick = onNotificaciones,
+                    alFinal = {
+                        if (sinRevisar > 0) Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+                            Text("$sinRevisar", Modifier.padding(horizontal = 4.dp))
+                        }
+                    },
                 )
             }
-            Separador()
-            Interruptor(
-                "Pedir huella al abrir",
-                if (puedeBloquear) "También sirve tu rostro o PIN" else "Primero pon un bloqueo de pantalla en el teléfono",
-                R.drawable.ic_lock,
-                Ajustes.pedirHuella && puedeBloquear,
-                habilitado = puedeBloquear,
-                onCambio = onHuella,
-            )
-            Interruptor(
-                "Ocultar cantidades",
-                "Para enseñar la app sin que se vean tus saldos (Split sí se ve)",
-                R.drawable.ic_visibility_off,
-                Ajustes.saldosOcultos,
-                onCambio = onOcultar,
-            )
-            Interruptor(
-                "Modo oscuro",
-                "Fondo negro en toda la app; los widgets no cambian",
-                R.drawable.ic_dark_mode,
-                Ajustes.modoOscuro,
-                onCambio = onOscuro,
-            )
-            Separador()
-            Fila(
-                "Respaldo en Drive",
-                resumenRespaldo(),
-                R.drawable.ic_cloud_upload,
-                onClick = onRespaldo,
-                colorDetalle = if (Respaldo.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Bloque("Topes del mes") {
+                Topes.todos.forEachIndexed { i, t ->
+                    val tope = Ajustes.tope(t)
+                    if (i > 0) Raya()
+                    FilaAccion(
+                        "Tope de ${t.frase}", if (tope > 0) "${dinero(tope, mostrar = true)} al mes" else "Sin alerta",
+                        if (t == Topes.APPS) R.drawable.ic_sports_esports else R.drawable.ic_restaurant, onClick = { onTope(t) },
+                    )
+                }
+            }
+            Bloque("Privacidad y aspecto") {
+                FilaInterruptor(
+                    "Pedir huella al abrir", if (puedeBloquear) "También sirve tu rostro o PIN" else "Primero pon un bloqueo de pantalla en el teléfono",
+                    Ajustes.pedirHuella && puedeBloquear, onHuella, habilitado = puedeBloquear, antes = { Icono(R.drawable.ic_lock) },
+                )
+                Raya()
+                FilaInterruptor("Ocultar cantidades", "Para enseñar la app sin tus saldos (Splits sí se ven)", Ajustes.saldosOcultos, onOcultar, antes = { Icono(R.drawable.ic_visibility_off) })
+                Raya()
+                FilaInterruptor("Modo oscuro", "Fondo negro en toda la app; los widgets no cambian", Ajustes.modoOscuro, onOscuro, antes = { Icono(R.drawable.ic_dark_mode) })
+            }
+            Bloque("Respaldo") {
+                FilaAccion(
+                    "Respaldo en Drive", resumenRespaldo(), R.drawable.ic_cloud_upload, onClick = onRespaldo,
+                    colorDetalle = if (Respaldo.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun Separador() = HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-
-@Composable
-private fun Fila(
-    titulo: String,
-    detalle: String,
-    @DrawableRes icono: Int,
-    onClick: () -> Unit,
-    habilitado: Boolean = true,
-    colorDetalle: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    alFinal: @Composable () -> Unit = {},
-) {
-    Row(
-        Modifier.fillMaxWidth().clickable(enabled = habilitado, onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(icono), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(titulo, style = MaterialTheme.typography.bodyLarge)
-            Text(detalle, style = MaterialTheme.typography.bodySmall, color = colorDetalle)
-        }
-        Spacer(Modifier.width(12.dp))
-        alFinal()
-    }
+private fun Bloque(titulo: String, contenido: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Rotulo(titulo)
+    Tarjeta(margen = 0.dp, contenido = contenido)
 }
 
-/** Fila con interruptor; tocar cualquier parte de la fila lo cambia. */
 @Composable
-private fun Interruptor(
-    titulo: String,
-    detalle: String,
-    @DrawableRes icono: Int,
-    activo: Boolean,
-    habilitado: Boolean = true,
-    onCambio: (Boolean) -> Unit,
-) {
-    Fila(titulo, detalle, icono, onClick = { onCambio(!activo) }, habilitado = habilitado) {
-        Switch(checked = activo, onCheckedChange = onCambio, enabled = habilitado)
-    }
-}
+private fun Raya() = Linea(Modifier.padding(horizontal = 16.dp))
+
+@Composable
+private fun Icono(@DrawableRes icono: Int) = Icon(painterResource(icono), null, Modifier.size(22.dp))

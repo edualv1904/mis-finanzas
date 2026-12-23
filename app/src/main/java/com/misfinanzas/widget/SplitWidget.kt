@@ -110,6 +110,7 @@ class SplitWidget : GlanceAppWidget() {
             mio < -0.005 -> "DEBES"
             else -> "ESTÁS A MANO"
         }
+        val colorSaldo = if (mio > 0.005) ColorProvider(Verde) else tinta
         val gastos = datos.gastosDe[g.id].orEmpty()
         val total = gastos.filter { it.tipo == Grupos.GASTO }.sumOf { it.monto }
         val miParte = Grupos.miGasto(gastos, datos.partesDelGrupo(g.id))
@@ -131,7 +132,7 @@ class SplitWidget : GlanceAppWidget() {
                     Text(g.nombre, maxLines = 1, style = TextStyle(color = tinta, fontSize = 13.sp, fontWeight = FontWeight.Bold))
                     Text(
                         if (abs(mio) > 0.005) "${etiqueta.lowercase().replaceFirstChar { it.uppercase() }} ${dineroSplit(abs(mio))}" else "Estás a mano",
-                        maxLines = 1, style = TextStyle(color = tinta, fontSize = 19.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1, style = TextStyle(color = colorSaldo, fontSize = 19.sp, fontWeight = FontWeight.Bold),
                     )
                 }
                 Box(
@@ -155,8 +156,8 @@ class SplitWidget : GlanceAppWidget() {
             Spacer(GlanceModifier.height(8.dp))
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Column(GlanceModifier.defaultWeight().clickable(abrirSplit)) {
-                    Text(etiqueta, style = TextStyle(color = suave, fontSize = 11.sp, fontWeight = FontWeight.Medium))
-                    Text(dineroSplit(abs(mio)), style = TextStyle(color = tinta, fontSize = 28.sp, fontWeight = FontWeight.Bold))
+                    Text(etiqueta, style = TextStyle(color = if (mio > 0.005) colorSaldo else suave, fontSize = 11.sp, fontWeight = FontWeight.Medium))
+                    Text(dineroSplit(abs(mio)), style = TextStyle(color = colorSaldo, fontSize = 28.sp, fontWeight = FontWeight.Bold))
                 }
                 Row(
                     GlanceModifier.height(44.dp).cornerRadius(22.dp).background(Tinta).padding(horizontal = 16.dp).clickable(agregar),
@@ -181,7 +182,7 @@ class SplitWidget : GlanceAppWidget() {
                     val estilo = TextStyle(color = tinta, fontSize = 13.sp, fontWeight = if (tuyo) FontWeight.Bold else FontWeight.Normal)
                     Row(GlanceModifier.fillMaxWidth().padding(top = 4.dp).clickable(abrirSplit)) {
                         Text("${quien(t.de)} → ${quien(t.a)}", GlanceModifier.defaultWeight(), maxLines = 1, style = estilo)
-                        Text(dineroSplit(t.monto), style = estilo)
+                        Text(dineroSplit(t.monto), style = if (t.a == YO) estilo.copy(color = ColorProvider(Verde)) else estilo)
                     }
                 }
                 if (transf.size > 4) Text("y ${transf.size - 4} más", style = TextStyle(color = suave, fontSize = 12.sp))
@@ -199,6 +200,8 @@ class SplitWidget : GlanceAppWidget() {
     companion object {
         private val CHICO = DpSize(250.dp, 60.dp)
         private val GRANDE = DpSize(250.dp, 170.dp)
+        /** Lo que está a tu favor (los widgets siempre van en claro). */
+        private val Verde = Color(0xFF146C43)
         private const val PREFS = "split_widget"
         val CLAVE = longPreferencesKey("grupo")
 

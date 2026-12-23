@@ -36,8 +36,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,23 +47,13 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -84,6 +72,7 @@ import com.misfinanzas.Ajustes
 import com.misfinanzas.Grupos
 import com.misfinanzas.Grupos.YO
 import com.misfinanzas.Personas
+import com.misfinanzas.R
 import com.misfinanzas.data.Grupo
 import com.misfinanzas.data.GrupoGasto
 import com.misfinanzas.data.GrupoMiembro
@@ -146,158 +135,151 @@ fun PantallaGrupos(
     pestanas: @Composable () -> Unit,
     /** Cambia cada vez que se guardan o borran fotos de tickets. */
     versionTickets: Int = 0,
+    /** Abrir de una vez el formulario de split nuevo. */
+    crear: Boolean = false,
+    onCreado: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val grupo = datos.grupos.firstOrNull { it.id == abierto }
     val conFoto = remember(grupo?.id, versionTickets, datos) { grupo?.let { Tickets.cuentas(ctx, it.id) } ?: emptyMap() }
-    var nuevo by remember { mutableStateOf(false) }
+    var nuevo by remember { mutableStateOf(crear) }
+    if (crear) androidx.compose.runtime.LaunchedEffect(Unit) { onCreado() }
     var editando by remember { mutableStateOf<Grupo?>(null) }
     var gastoAbierto by remember { mutableStateOf<GrupoGasto?>(null) }
     var gastoNuevo by remember { mutableStateOf(false) }
     var pagando by remember { mutableStateOf<Grupos.Transferencia?>(null) }
     var personaViendo by remember { mutableStateOf<String?>(null) }
-    val apagado = MaterialTheme.colorScheme.onSurfaceVariant
 
     BackHandler(enabled = grupo != null) { onAbrir(null) }
     val estadoLista = remember(grupo?.id) { LazyListState() }
 
+    val compartir = { g: Grupo ->
+        val texto = com.misfinanzas.ResumenSplit.texto(g, datos, markdown = false).trim()
+        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto), "Compartir cuentas"))
+    }
+
     Scaffold(
         topBar = {
-            Column {
-                TopAppBar(
-                    title = { Text(grupo?.nombre ?: "Personas", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = {
-                        if (grupo != null) IconButton(onClick = { onAbrir(null) }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver")
-                        }
-                    },
-                )
-                if (grupo == null) pestanas()
+            if (grupo != null) BarraVolver(grupo.nombre, { onAbrir(null) }) { BotonTexto("Compartir", { compartir(grupo) }) }
+            else Column {
+                TopAppBar(title = { Text("Personas") })
+                pestanas()
             }
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { if (grupo != null) gastoNuevo = true else nuevo = true }) {
-                Icon(Icons.Default.Add, if (grupo != null) "Agregar gasto" else "Nuevo split")
-            }
+            if (grupo != null) BotonAgregar("Agregar gasto") { gastoNuevo = true }
+            else if (datos.grupos.isNotEmpty()) BotonAgregar("Nuevo split") { nuevo = true }
         },
     ) { padding ->
         LazyColumn(
             Modifier.padding(padding).fillMaxSize(),
             state = estadoLista,
-            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+            contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (grupo == null) {
-                // ---------- Lista de grupos ----------
-                item {
-                    Text(
-                        "Viajes y cuentas compartidas: anota quién pagó qué y la app te dice quién le paga a quién. " +
-                            "De lo que pagas tú con tarjeta, en \"Gastado\" cuenta solo tu parte.",
-                        Modifier.padding(vertical = 8.dp),
-                        style = MaterialTheme.typography.bodySmall, color = apagado,
+                // ---------- Lista de splits ----------
+                if (datos.grupos.isEmpty()) item {
+                    Column(Modifier.fillMaxWidth().padding(top = 72.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+                        CirculoIcono(R.drawable.ic_receipt_long, 64.dp)
+                        Text("Todavía no hay splits", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Un viaje, la casa, una cena: anota quién pagó qué y la app te dice quién le paga a quién. Las fotos de los tickets se guardan en Drive, en la carpeta de cada split.",
+                            Modifier.padding(horizontal = 16.dp), textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        BotonPrincipal("Nuevo split", { nuevo = true }, Modifier.fillMaxWidth().padding(top = 12.dp), alto = 48.dp)
+                    }
+                } else item {
+                    Detalle(
+                        "De lo que pagas tú con tarjeta, en tu gasto del mes cuenta solo tu parte." +
+                            if (Ajustes.saldosOcultos) " En Splits las cantidades siempre se muestran." else "",
                     )
                 }
-                if (datos.grupos.isEmpty()) item {
-                    Text("Toca + para crear el primero (un viaje, la casa, una cena…). Cada split guarda sus tickets en su propia carpeta de Drive.", Modifier.padding(vertical = 16.dp))
-                }
-                items(datos.grupos.filter { it.activo }, key = { "g${it.id}" }) { g -> TarjetaGrupo(g, datos) { onAbrir(g.id) } }
+                val activos = datos.grupos.filter { it.activo }
+                if (activos.isNotEmpty()) item { Seccion("Activos") }
+                items(activos, key = { "g${it.id}" }) { g -> TarjetaGrupo(g, datos) { onAbrir(g.id) } }
                 val terminados = datos.grupos.filter { !it.activo }
-                if (terminados.isNotEmpty()) item {
-                    Text("Terminados", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                }
+                if (terminados.isNotEmpty()) item { Seccion("Terminados") }
                 items(terminados, key = { "t${it.id}" }) { g ->
-                    Row(Modifier.fillMaxWidth().clickable { onAbrir(g.id) }.padding(vertical = 6.dp)) {
-                        Text(g.nombre, Modifier.weight(1f))
-                        Text("Tu gasto ${dineroSplit(Grupos.miGasto(datos.gastosDe[g.id].orEmpty(), datos.partesDelGrupo(g.id)))}", color = apagado)
+                    Row(Modifier.fillMaxWidth().clickable { onAbrir(g.id) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(g.nombre, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Detalle("Tu gasto ${dineroSplit(Grupos.miGasto(datos.gastosDe[g.id].orEmpty(), datos.partesDelGrupo(g.id)))}")
                     }
                 }
             } else {
-                // ---------- Detalle de un grupo ----------
+                // ---------- Detalle de un split ----------
                 val g = grupo
                 val gastos = datos.gastosDe[g.id].orEmpty()
                 val mio = datos.saldos(g.id)[YO] ?: 0.0
                 val transf = datos.transferencias(g.id)
                 val total = gastos.filter { it.tipo == Grupos.GASTO }.sumOf { it.monto }
                 item {
-                    Column(Modifier.padding(vertical = 8.dp)) {
-                        Text(
-                            when {
-                                mio > 0.005 -> "TE DEBEN"
-                                mio < -0.005 -> "DEBES"
-                                else -> "ESTÁS A MANO"
-                            },
-                            style = MaterialTheme.typography.labelMedium, color = apagado,
-                        )
-                        Text(dineroSplit(abs(mio)), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Gastaron ${dineroSplit(total)} entre todos · tu parte ${dineroSplit(Grupos.miGasto(gastos, datos.partesDelGrupo(g.id)))}",
-                            style = MaterialTheme.typography.bodySmall, color = apagado,
-                        )
-                        Text(
-                            "Con: " + datos.miembrosDe[g.id].orEmpty().joinToString(", ").ifEmpty { "nadie más todavía" },
-                            style = MaterialTheme.typography.bodySmall, color = apagado,
-                        )
-                        Row(Modifier.padding(top = 4.dp)) {
-                            TextButton(onClick = { editando = g }, contentPadding = PaddingValues(0.dp)) { Text("Editar split") }
-                            Spacer16()
-                            TextButton(onClick = {
-                                val texto = com.misfinanzas.ResumenSplit.texto(g, datos, markdown = false).trim()
-                                ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto), "Compartir cuentas"))
-                            }, contentPadding = PaddingValues(0.dp)) { Text("Compartir cuentas") }
+                    Tarjeta(espacio = 4.dp) {
+                        Rotulo(when { mio > 0.005 -> "Te deben"; mio < -0.005 -> "Debes"; else -> "Estás a mano" })
+                        Text(dineroSplit(abs(mio)), style = MaterialTheme.typography.displaySmall, color = if (mio > 0.005) Ingreso else MaterialTheme.colorScheme.onSurface)
+                        Detalle("Gastaron ${dineroSplit(total)} entre todos · tu parte ${dineroSplit(Grupos.miGasto(gastos, datos.partesDelGrupo(g.id)))}")
+                        Linea(Modifier.padding(top = 8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Detalle("Con: " + datos.miembrosDe[g.id].orEmpty().joinToString(", ").ifEmpty { "nadie más todavía" }, Modifier.weight(1f))
+                            BotonTexto("Editar split", { editando = g })
                         }
                     }
                 }
-                if (transf.isNotEmpty()) item { TituloSeccion("Para quedar a mano") }
+                if (transf.isNotEmpty()) item { Seccion("Para quedar a mano") }
                 items(transf, key = { "q${it.de}>${it.a}" }) { t ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
+                    Tarjeta {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    when {
-                                        t.a == YO -> "${t.de} te paga"
-                                        t.de == YO -> "Le pagas a ${t.a}"
-                                        else -> "${t.de} le paga a ${t.a}"
-                                    },
+                                    when { t.a == YO -> "${t.de} te paga"; t.de == YO -> "Le pagas a ${t.a}"; else -> "${t.de} le paga a ${t.a}" },
                                     style = MaterialTheme.typography.titleMedium,
                                 )
-                                Text(dineroSplit(t.monto), fontWeight = FontWeight.Bold)
+                                Text(dineroSplit(t.monto), style = MaterialTheme.typography.titleMedium, color = if (t.a == YO) Ingreso else MaterialTheme.colorScheme.onSurface)
                             }
-                            OutlinedButton(onClick = { pagando = t }) { Text(if (t.de == YO) "Ya le pagué" else "Ya pagó") }
+                            BotonTonal(if (t.de == YO) "Ya le pagué" else "Ya pagó", { pagando = t })
                         }
                     }
                 }
                 val porPersona = cuentas(g, datos)
                 if (porPersona.any { it.gasto > 0 || it.pago > 0 }) {
-                    item { TituloSeccion("Cada quien") }
+                    item {
+                        // Leyenda: siempre, porque son dos series.
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Seccion("Cada quien", Modifier.weight(1f))
+                            Muestra(BarraGasto, "Gastó")
+                            Muestra(BarraPago, "Pagó")
+                        }
+                    }
                     item { GraficaCadaQuien(porPersona) { personaViendo = it } }
                 }
-                if (gastos.isNotEmpty()) item { TituloSeccion("Gastos") }
+                item { if (gastos.isNotEmpty()) Seccion("Gastos") else Detalle("Todavía no hay gastos. Agrega el primero con el botón de abajo.") }
                 items(gastos, key = { "x${it.id}" }) { x ->
                     val partes = datos.partesDe[x.id].orEmpty()
                     val miParte = partes.firstOrNull { it.persona == YO }?.monto ?: 0.0
-                    Row(Modifier.fillMaxWidth().clickable { gastoAbierto = x }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            if (x.tipo == Grupos.PAGO) {
-                                Text("${quien(x.pago)} le pagó a ${quien(partes.firstOrNull()?.persona ?: "")}")
-                                Text(textoDia(diaDe(x.fecha)), style = MaterialTheme.typography.bodySmall, color = apagado)
-                            } else {
-                                Text(x.concepto, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val pago = x.tipo == Grupos.PAGO
+                    Column {
+                        Row(Modifier.fillMaxWidth().clickable { gastoAbierto = x }.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    "${textoDia(diaDe(x.fecha))} · ${if (x.pago == YO) "pagaste tú" else "pagó ${x.pago}"}" +
+                                    if (pago) textoPago(x.pago, partes.firstOrNull()?.persona ?: "") else x.concepto,
+                                    style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                Detalle(
+                                    textoDia(diaDe(x.fecha)) + if (pago) "" else (if (x.pago == YO) " · pagaste tú" else " · pagó ${x.pago}") +
                                         (if (x.transaccionId != null) " con tarjeta" else "") +
                                         (conFoto[x.id]?.let { n -> " · $n ${if (n == 1) "foto" else "fotos"}" } ?: ""),
-                                    style = MaterialTheme.typography.bodySmall, color = apagado,
                                 )
                             }
+                            Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
+                                Text(
+                                    dineroSplit(x.monto), style = if (pago) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall,
+                                    color = if (pago) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (!pago) Detalle(if (miParte > 0) "tu parte ${dineroSplit(miParte)}" else "no te toca")
+                            }
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(dineroSplit(x.monto), fontWeight = if (x.tipo == Grupos.GASTO) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (x.tipo == Grupos.PAGO) apagado else MaterialTheme.colorScheme.onSurface)
-                            if (x.tipo == Grupos.GASTO) Text(
-                                if (miParte > 0) "tu parte ${dineroSplit(miParte)}" else "no te toca",
-                                style = MaterialTheme.typography.bodySmall, color = apagado,
-                            )
-                        }
+                        Linea()
                     }
                 }
             }
@@ -344,48 +326,25 @@ fun PantallaGrupos(
 }
 
 @Composable
-private fun Spacer16() = androidx.compose.foundation.layout.Spacer(Modifier.width(16.dp))
-
-@Composable
-private fun TituloSeccion(texto: String) {
-    Text(texto, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-}
-
-@Composable
 private fun TarjetaGrupo(g: Grupo, datos: DatosGrupos, onClick: () -> Unit) {
-    val apagado = MaterialTheme.colorScheme.onSurfaceVariant
     val mio = datos.saldos(g.id)[YO] ?: 0.0
     val gastos = datos.gastosDe[g.id].orEmpty()
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(g.nombre, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    datos.miembrosDe[g.id].orEmpty().joinToString(", ").ifEmpty { "Solo tú" },
-                    style = MaterialTheme.typography.bodySmall, color = apagado, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${gastos.count { it.tipo == Grupos.GASTO }} gastos · tu parte ${dineroSplit(Grupos.miGasto(gastos, datos.partesDelGrupo(g.id)))}",
-                    style = MaterialTheme.typography.bodySmall, color = apagado,
-                )
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(if (abs(mio) > 0.005) dineroSplit(abs(mio)) else "—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    when {
-                        mio > 0.005 -> "te deben"
-                        mio < -0.005 -> "debes"
-                        else -> "a mano"
-                    },
-                    style = MaterialTheme.typography.bodySmall, color = apagado,
-                )
-            }
-        }
+    val n = gastos.count { it.tipo == Grupos.GASTO }
+    Tarjeta(onClick = onClick) {
+        Encabezado(
+            g.nombre,
+            datos.miembrosDe[g.id].orEmpty().joinToString(", ").ifEmpty { "Solo tú" } +
+                "\n$n ${if (n == 1) "gasto" else "gastos"} · tu parte ${dineroSplit(Grupos.miGasto(gastos, datos.partesDelGrupo(g.id)))}",
+            if (abs(mio) > 0.005) dineroSplit(abs(mio)) else "—",
+            when { mio > 0.005 -> "te deben"; mio < -0.005 -> "debes"; else -> "a mano" },
+            colorMonto = if (mio > 0.005) Ingreso else Color.Unspecified, renglonesDetalle = 3,
+        )
     }
 }
 
+private fun textoPago(de: String, a: String) = when { a == YO -> "$de te pagó"; de == YO -> "Le pagaste a $a"; else -> "$de le pagó a $a" }
+
 /** Alta o edición de un grupo: nombre y con quién. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DialogoGrupo(
     inicial: Grupo?,
@@ -401,44 +360,38 @@ private fun DialogoGrupo(
     var nombre by remember { mutableStateOf(inicial?.nombre ?: "") }
     var elegidas by remember { mutableStateOf(miembros) }
     var escrito by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onCerrar,
-        title = { Text(if (inicial == null) "Nuevo split" else "Editar split") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(nombre, { nombre = it }, Modifier.fillMaxWidth(), label = { Text("Nombre") },
-                    placeholder = { Text("Viaje a la playa, Casa…") }, singleLine = true)
-                CampoPersonas(
-                    elegidas, { elegidas = it }, conocidas, varias = true, etiqueta = "¿Con quién? (tú ya estás)",
-                    fijas = usados, excluir = setOf(YO), onEscribiendo = { escrito = it },
-                )
-                if (usados.isNotEmpty()) Text(
-                    "Quien ya tiene gastos en el split no se puede quitar.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (inicial != null && onTerminar != null && onBorrar != null) {
-                    Row {
-                        TextButton(onClick = onTerminar) { Text(if (inicial.activo) "Terminar split" else "Volver a abrir") }
-                        TextButton(onClick = onBorrar) { Text("Borrar", color = MaterialTheme.colorScheme.error) }
-                    }
-                    Text("Borrar elimina sus gastos y sus fotos (también en Drive); tus movimientos de tarjeta vuelven a contar completos.", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = nombre.isNotBlank(), onClick = {
-                onGuardar(nombre.trim(), conEscrito(elegidas, escrito, conocidas).filter { Personas.clave(it) != Personas.clave(YO) })
-            }) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } },
-    )
+    var borrando by remember { mutableStateOf(false) }
+    Formulario(
+        if (inicial == null) "Nuevo split" else "Editar split", onCerrar, habilitado = nombre.isNotBlank(),
+        onGuardar = { onGuardar(nombre.trim(), conEscrito(elegidas, escrito, conocidas).filter { Personas.clave(it) != Personas.clave(YO) }) },
+    ) {
+        Campo("Nombre") {
+            OutlinedTextField(nombre, { nombre = it }, Modifier.fillMaxWidth(), placeholder = { Text("Viaje, cena, casa…") }, singleLine = true)
+        }
+        CampoPersonas(
+            elegidas, { elegidas = it }, conocidas, varias = true, etiqueta = "Con quién (tú ya estás)",
+            fijas = usados, excluir = setOf(YO), onEscribiendo = { escrito = it },
+        )
+        if (usados.isNotEmpty()) Detalle("Quien ya tiene gastos en el split no se puede quitar.")
+        if (inicial != null && onTerminar != null && onBorrar != null) Tarjeta(margen = 0.dp) {
+            FilaAccion(
+                if (inicial.activo) "Terminar split" else "Volver a abrir",
+                if (inicial.activo) "Se guarda en Terminados y sus tickets se suben a Drive" else null, R.drawable.ic_check_circle, onClick = onTerminar,
+            )
+            Linea(Modifier.padding(horizontal = 16.dp))
+            FilaAccion("Borrar split", "Elimina sus gastos y sus fotos, también en Drive", peligro = true, onClick = { borrando = true })
+        }
+    }
+    if (borrando) Confirmar(
+        "¿Borrar ${inicial?.nombre}?", "Se eliminan sus gastos y sus fotos (también en Drive). Tus movimientos de tarjeta vuelven a contar completos.",
+        "Borrar", { onBorrar?.invoke() },
+    ) { borrando = false }
 }
 
 /**
  * Un gasto del grupo: qué, cuánto, quién pagó y entre quiénes (igual o por cantidades). Desde un
  * movimiento de tarjeta llega con [transaccion]: pagaste tú, y si hay varios grupos eliges cuál.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DialogoGastoGrupo(
     grupos: List<Grupo>,
@@ -454,8 +407,8 @@ fun DialogoGastoGrupo(
         AlertDialog(
             onDismissRequest = onCerrar,
             title = { Text("Agregar a un split") },
-            text = { Text("Primero crea un split en Personas → Split (por ejemplo, el viaje o la cena).") },
-            confirmButton = { TextButton(onClick = onCerrar) { Text("Entendido") } },
+            text = { Text("Primero crea un split en Personas, en la pestaña Splits (por ejemplo, el viaje o la cena).") },
+            confirmButton = { BotonTexto("Entendido", onCerrar) },
         )
         return
     }
@@ -482,86 +435,81 @@ fun DialogoGastoGrupo(
     val fotos = remember { mutableStateListOf<File>().apply { inicial?.let { addAll(Tickets.de(ctx, it.grupoId, it.id)) } } }
     var fotosCambiaron by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onCerrar,
-        title = { Text(if (inicial == null) "Gasto compartido" else "Editar gasto") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (grupos.size > 1) {
-                    Text("Split", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        grupos.forEach { g -> FilterChip(grupoId == g.id, { grupoId = g.id }, label = { Text(g.nombre) }) }
-                    }
-                }
-                OutlinedTextField(concepto, { concepto = it }, Modifier.fillMaxWidth(), label = { Text("Qué fue") }, singleLine = true)
-                CampoMonto(
-                    monto, { monto = it }, Modifier.fillMaxWidth(), etiqueta = "Cuánto", habilitado = !desdeTarjeta,
-                    ayuda = if (desdeTarjeta) "Lo pagaste con tu tarjeta" else null,
-                )
-                if (!desdeTarjeta) {
-                    Text("¿Quién pagó?", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        gente.forEach { p -> FilterChip(pago == p, { pago = p }, label = { Text(quien(p)) }) }
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("¿Entre quiénes?", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                    FilterChip(!porCantidades, { porCantidades = false }, label = { Text("Igual") })
-                    androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
-                    FilterChip(porCantidades, {
-                        // Al pasar a cantidades, arranca con el reparto igual para solo ajustar.
-                        if (!porCantidades && total != null && entre.isNotEmpty()) {
-                            entre.zip(Grupos.repartirIgual(total, entre.size)).forEach { (p, m) -> cantidades[p] = "%.2f".format(m) }
-                        }
-                        porCantidades = true
-                    }, label = { Text("Cantidades") })
-                }
-                gente.forEach { p ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(p in entre, { if (it) entre += p else entre.remove(p) })
-                        Text(quien(p), Modifier.weight(1f))
-                        if (p in entre) {
-                            if (porCantidades) CampoMonto(cantidades[p] ?: "", { cantidades[p] = it }, Modifier.width(136.dp))
-                            else partes?.get(p)?.let { Text(dineroSplit(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        }
-                    }
-                }
-                if (porCantidades && total != null && partes == null && entre.isNotEmpty()) {
-                    val suma = entre.sumOf { leer(cantidades[it] ?: "") ?: 0.0 }
+    var borrando by remember { mutableStateOf(false) }
+
+    Formulario(
+        if (inicial != null) "Editar gasto" else "Agregar gasto a split", onCerrar, habilitado = partes != null && concepto.isNotBlank(),
+        onGuardar = {
+            val base = inicial ?: GrupoGasto(
+                grupoId = grupoId, fecha = transaccion?.fecha ?: System.currentTimeMillis(),
+                concepto = "", monto = 0.0, pago = YO, tipo = Grupos.GASTO, transaccionId = transaccion?.id,
+            )
+            onGuardar(
+                base.copy(grupoId = grupoId, concepto = concepto.trim(), monto = total!!, pago = if (desdeTarjeta) YO else pago),
+                partes!!,
+                if (fotosCambiaron) fotos.toList() else null,
+            )
+        },
+    ) {
+        if (grupos.size > 1) Campo("Split") { Fichas { grupos.forEach { g -> Ficha(g.nombre, grupoId == g.id, { grupoId = g.id }, conPalomita = true) } } }
+        else Detalle("En ${grupos.first().nombre}")
+        Campo("Cuánto", ayuda = if (desdeTarjeta) "Lo pagaste con tu tarjeta" else null) {
+            CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth(), habilitado = !desdeTarjeta, grande = true)
+        }
+        Campo("Qué fue") {
+            OutlinedTextField(concepto, { concepto = it }, Modifier.fillMaxWidth(), placeholder = { Text("Gasolina, cena, hospedaje…") }, singleLine = true)
+        }
+        if (!desdeTarjeta) Campo("Quién pagó") { Fichas { gente.forEach { p -> Ficha(quien(p), pago == p, { pago = p }, conPalomita = true) } } }
+        Campo("Reparto") {
+            Segmentos(listOf(false to "Igual", true to "Cantidades"), porCantidades, { nuevo ->
+                // Al pasar a cantidades, arranca con el reparto igual para solo ajustar.
+                if (nuevo && !porCantidades && total != null && entre.isNotEmpty())
+                    entre.zip(Grupos.repartirIgual(total, entre.size)).forEach { (p, m) -> cantidades[p] = "%.2f".format(m) }
+                porCantidades = nuevo
+            })
+            if (porCantidades && total != null && partes == null && entre.isNotEmpty()) {
+                val falta = total - entre.sumOf { leer(cantidades[it] ?: "") ?: 0.0 }
+                Tarjeta(color = MaterialTheme.colorScheme.errorContainer, margen = 12.dp) {
                     Text(
-                        "Las partes suman ${dineroSplit(suma)}; deben sumar ${dineroSplit(total)} (faltan ${dineroSplit(total - suma)}).",
-                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                        if (falta > 0) "Faltan ${dineroSplit(falta)} por repartir" else "Te pasaste por ${dineroSplit(-falta)}",
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onErrorContainer,
                     )
                 }
-                partes?.let { Text("Te toca ${dineroSplit(it[YO] ?: 0.0)}", fontWeight = FontWeight.SemiBold) }
-                SeccionTickets(fotos) { fotosCambiaron = true }
-                if (onBorrar != null) TextButton(onClick = onBorrar, contentPadding = PaddingValues(0.dp)) {
-                    Text("Borrar este gasto", color = MaterialTheme.colorScheme.error)
+            }
+            Tarjeta(margen = 8.dp) {
+                gente.forEach { p ->
+                    val dentro = p in entre
+                    val cambiar = { if (dentro) entre.remove(p) else entre.add(p); Unit }
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClick = cambiar).heightIn(min = 48.dp).padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(dentro, null)
+                        Text(quien(p), Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                        if (dentro) {
+                            if (porCantidades) CampoMonto(cantidades[p] ?: "", { cantidades[p] = it }, Modifier.width(148.dp).padding(vertical = 4.dp))
+                            else partes?.get(p)?.let { Text(dineroSplit(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = partes != null && concepto.isNotBlank(), onClick = {
-                val base = inicial ?: GrupoGasto(
-                    grupoId = grupoId, fecha = transaccion?.fecha ?: System.currentTimeMillis(),
-                    concepto = "", monto = 0.0, pago = YO, tipo = Grupos.GASTO, transaccionId = transaccion?.id,
-                )
-                onGuardar(
-                    base.copy(grupoId = grupoId, concepto = concepto.trim(), monto = total!!, pago = if (desdeTarjeta) YO else pago),
-                    partes!!,
-                    if (fotosCambiaron) fotos.toList() else null,
-                )
-            }) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } },
-    )
+            partes?.let {
+                Row(Modifier.padding(horizontal = 4.dp)) {
+                    Text("Te toca", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(dineroSplit(it[YO] ?: 0.0), style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
+        SeccionTickets(fotos) { fotosCambiaron = true }
+        if (onBorrar != null) BotonTexto("Borrar este gasto", { borrando = true }, peligro = true)
+    }
+    if (borrando) Confirmar("¿Borrar este gasto?", "Se quita del split junto con sus fotos.", "Borrar", { onBorrar?.invoke() }) { borrando = false }
 }
 
 /**
  * Fotos del ticket de un gasto: miniaturas, "Tomar foto" y "Galería" (máximo [Tickets.MAXIMO]).
  * Las nuevas se comprimen en blanco y negro al momento; se quedan en [fotos] hasta que guardas.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SeccionTickets(fotos: MutableList<File>, onCambio: () -> Unit) {
     val ctx = LocalContext.current
@@ -586,20 +534,23 @@ private fun SeccionTickets(fotos: MutableList<File>, onCambio: () -> Unit) {
         if (uri != null) agregar(uri, null)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Ticket", style = MaterialTheme.typography.labelLarge)
+    Tarjeta(espacio = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Ticket (opcional)", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Detalle("Máximo ${Tickets.MAXIMO} fotos")
+        }
         if (fotos.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             fotos.forEach { f -> Miniatura(f, 72.dp) { viendo = f } }
         }
         if (fotos.size < Tickets.MAXIMO) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(enabled = !trabajando, onClick = {
+            BotonBorde("Tomar foto", {
                 val f = Tickets.paraCamara(ctx)
                 paraCamara = f
                 camara.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".archivos", f))
-            }) { Text("Tomar foto") }
-            OutlinedButton(enabled = !trabajando, onClick = {
+            }, Modifier.weight(1f), habilitado = !trabajando)
+            BotonBorde("Galería", {
                 galeria.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }) { Text("Galería") }
+            }, Modifier.weight(1f), habilitado = !trabajando)
             if (trabajando) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
     }
@@ -615,10 +566,8 @@ private fun SeccionTickets(fotos: MutableList<File>, onCambio: () -> Unit) {
                         Image(it, "Ticket", Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), contentScale = ContentScale.FillWidth)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { fotos.remove(f); onCambio(); viendo = null }) {
-                            Text("Quitar foto", color = MaterialTheme.colorScheme.error)
-                        }
-                        TextButton(onClick = { viendo = null }) { Text("Cerrar") }
+                        BotonTexto("Quitar foto", { fotos.remove(f); onCambio(); viendo = null }, peligro = true)
+                        BotonTexto("Cerrar", { viendo = null })
                     }
                 }
             }
@@ -667,19 +616,14 @@ private fun cuentas(g: Grupo, datos: DatosGrupos): List<Cuenta> {
 private fun GraficaCadaQuien(lista: List<Cuenta>, onPersona: (String) -> Unit) {
     val tope = lista.maxOfOrNull { maxOf(it.gasto, it.pago) }?.takeIf { it > 0 } ?: 1.0
     val apagado = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        // Leyenda: siempre, porque son dos series.
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Muestra(BarraGasto, "Gastó (su parte)")
-            Muestra(BarraPago, "Pagó")
-        }
+    Tarjeta(margen = 8.dp) {
         lista.forEach { c ->
             Column(
-                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { onPersona(c.persona) }.padding(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { onPersona(c.persona) }.padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(quien(c.persona), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    Text(quien(c.persona), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     val tu = c.persona == YO
                     Text(
                         when {
@@ -687,7 +631,7 @@ private fun GraficaCadaQuien(lista: List<Cuenta>, onPersona: (String) -> Unit) {
                             c.saldo < -0.005 -> (if (tu) "debes " else "debe ") + dineroSplit(-c.saldo)
                             else -> if (tu) "estás a mano" else "a mano"
                         },
-                        style = MaterialTheme.typography.bodySmall, color = apagado,
+                        style = MaterialTheme.typography.bodySmall, color = if (tu && c.saldo > 0.005) Ingreso else apagado,
                     )
                 }
                 Barra(c.gasto / tope, BarraGasto, dineroSplit(c.gasto))
@@ -706,14 +650,14 @@ private fun Muestra(color: Color, texto: String) {
     }
 }
 
-/** Barra horizontal delgada desde la izquierda, punta redondeada de 4 dp, cifra a la derecha. */
+/** Barra horizontal delgada desde la izquierda sobre un riel, con la cifra a la derecha. */
 @Composable
 private fun Barra(fraccion: Double, color: Color, etiqueta: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).height(10.dp)) {
+        Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
             if (fraccion > 0.0) Box(
                 Modifier.fillMaxWidth(fraccion.toFloat().coerceIn(0.01f, 1f)).fillMaxHeight()
-                    .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(color)
+                    .clip(RoundedCornerShape(5.dp)).background(color)
             )
         }
         Text(
@@ -751,7 +695,7 @@ private fun DialogoPersonaSplit(persona: String, g: Grupo, datos: DatosGrupos, o
                 gastos.filter { it.tipo == Grupos.PAGO }.forEach { x ->
                     val a = datos.partesDe[x.id].orEmpty().firstOrNull()?.persona
                     if (x.pago == persona || a == persona) Text(
-                        "${textoDia(diaDe(x.fecha))}: ${quien(x.pago)} le pagó ${dineroSplit(x.monto)} a ${quien(a ?: "")}",
+                        "${textoDia(diaDe(x.fecha))} · ${textoPago(x.pago, a ?: "")} ${dineroSplit(x.monto)}",
                         style = MaterialTheme.typography.bodySmall, color = apagado,
                     )
                 }
@@ -766,7 +710,7 @@ private fun DialogoPersonaSplit(persona: String, g: Grupo, datos: DatosGrupos, o
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onCerrar) { Text("Cerrar") } },
+        confirmButton = { BotonTexto("Cerrar", onCerrar) },
     )
 }
 
@@ -799,17 +743,15 @@ private fun DialogoPago(
                     "Solo queda anotado en el split: la transferencia en sí ya aparece en tus movimientos si llegó al banco.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (onBorrar != null) TextButton(onClick = onBorrar, contentPadding = PaddingValues(0.dp)) {
-                    Text("Borrar este pago", color = MaterialTheme.colorScheme.error)
-                }
+                if (onBorrar != null) BotonTexto("Borrar este pago", onBorrar, peligro = true)
             }
         },
         confirmButton = {
-            TextButton(enabled = n != null, onClick = {
+            BotonTexto("Guardar", habilitado = n != null, onClick = {
                 val base = inicial ?: GrupoGasto(grupoId = 0, fecha = System.currentTimeMillis(), concepto = "Pago", monto = 0.0, pago = t.de, tipo = Grupos.PAGO)
                 onGuardar(base.copy(monto = n!!))
-            }) { Text("Guardar") }
+            })
         },
-        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } },
+        dismissButton = { BotonTexto("Cancelar", onCerrar) },
     )
 }

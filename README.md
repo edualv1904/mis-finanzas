@@ -16,7 +16,7 @@ No está en la Play Store; se instala con ADB.
   transferencia o ignorar). La publicidad clara y las confirmaciones de pago entran ya ignoradas, y los
   códigos de seguridad nunca se guardan.
 - Si Android desconecta el lector de notificaciones, la app lo nota, lo reconecta y te avisa.
-- Pantalla de tarjetas con fecha de corte y fecha límite de pago. El aviso de pago usa el monto del banco que
+- Pantalla de tarjetas con fecha de corte y fecha límite de pago, en el orden que quieras (Ordenar → arrastrar). El aviso de pago usa el monto del banco que
   escribiste menos lo abonado; si no lo pusiste, muestra lo registrado y te pide revisar tu banco.
 - **Topes de gasto** al mes (apps y juegos, pedidos a domicilio): avisa al 80 % y con cada compra después de
   pasarte. Se cambian en Más; en 0 no avisan.
@@ -31,12 +31,15 @@ No está en la Play Store; se instala con ADB.
 - Respaldo semanal a tu Google Drive: cada sábado, solo en el WiFi de casa, sube una copia de la base a la
   carpeta "Respaldos Mis Finanzas" y guarda las últimas 8 semanas. La app solo ve los archivos que ella crea.
 - Las notificaciones que marcas "Ignorar" se borran solas a los 30 días.
-- **Me deben**: lo que otros te pagan cada mes (su parte de una suscripción, una compra a meses que hiciste
-  por alguien), con aviso cuando se atrasan y sugerencia del depósito que parece ser su pago.
-- **Debo**: libreta de lo que le debes a alguien sin fecha fija (préstamos, clases que pagas después).
-- **Personas**: un perfil por persona que junta Me deben, Debo y Split; al dar de alta a alguien eliges de
-  la gente que ya tienes (sugiere nombres parecidos para no repetirla).
-- **Split** (estilo Splitwise): viajes y cuentas compartidas. Quién pagó qué, repartos iguales o por
+- **Personas**: lo que te deben y lo que debes, por persona, y en su perfil todo lo que tienes con ella
+  (también los splits). Al dar de alta a alguien eliges de la gente que ya tienes (sugiere nombres parecidos
+  para no repetirla).
+  - *Te deben*: cobros cada mes, a meses o de una vez (su parte de una suscripción, una compra que hiciste por
+    alguien, un préstamo), con aviso cuando se atrasan. Si llega un depósito que parece su pago, sale en "Por
+    confirmar": lo confirmas o tocas "No es esto".
+  - *Le debes*: una libreta sin fecha fija (préstamos, clases que pagas después); también sugiere qué
+    transferencia tuya fue un abono.
+- **Splits** (estilo Splitwise): viajes y cuentas compartidas. Quién pagó qué, repartos iguales o por
   cantidades, quién le paga a quién con el menor número de transferencias, gráfica "Cada quien", fotos del
   ticket (blanco y negro, ~100 KB) y resumen para mandar por WhatsApp. Un gasto de tu tarjeta compartido en
   un split solo suma **tu parte** en lo gastado. Cada split se guarda en Drive en su carpeta
@@ -62,16 +65,16 @@ app/src/main/java/com/misfinanzas/
   Montos.kt           Comas y centavos al escribir dinero
   Meses.kt            Compras a meses: reparto de mensualidades
   Ubicacion.kt        Ubicación de cada compra en persona + dirección escrita
-  Ajustes.kt          Preferencias (huella, ocultar cantidades, modo oscuro, topes)
+  Ajustes.kt          Preferencias (huella, ocultar cantidades, modo oscuro, topes, orden de tarjetas)
   Respaldo.kt         Respaldo semanal a Google Drive (+ carpetas de los splits)
-  Cobros.kt           Me deben
-  Deudas.kt           Debo
+  Cobros.kt           Lo que te deben (cobros y depósitos por confirmar)
+  Deudas.kt           Lo que debes (libretas)
   Personas.kt         Perfiles por persona
   Grupos.kt           Split: saldos, repartos, quién le paga a quién
   Tickets.kt          Fotos de tickets de los splits
   ResumenSplit.kt     Resumen de un split (WhatsApp y Markdown)
   data/Db.kt          Base de datos (Room)
-  ui/                 Pantallas
+  ui/                 Pantallas (Tema.kt: colores y letras; Componentes.kt: botones, tarjetas y formularios comunes)
   widget/             Widgets (gastos de la semana y Split) + ventana de captura del split
 app/src/test/         Pruebas de los lectores y de las fechas
 herramientas/         Scripts Python para estados de cuenta
@@ -195,3 +198,8 @@ cámbialo si es de otro año.
 - Antes de instalar una versión que cambie la base (migración), haz una copia a `respaldos/`.
 - `estados/`, `respaldos/`, `*.db`, `*.csv`, `*.json` y `*.pdf` están en `.gitignore`: no los subas.
 - Tu llave de Google Maps va en `local.properties`, que también está en `.gitignore`. Nunca la pongas en el código.
+
+## Letras
+
+La app usa [Instrument Sans](https://github.com/Instrument/instrument-sans) y
+[Wix Madefor Display](https://github.com/wix/wixmadefor), ambas con licencia SIL Open Font License 1.1.

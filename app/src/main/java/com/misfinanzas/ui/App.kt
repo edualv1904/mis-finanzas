@@ -3,9 +3,7 @@ package com.misfinanzas.ui
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -16,8 +14,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -58,9 +55,7 @@ private enum class Seccion(val titulo: String, @DrawableRes val icono: Int) {
 /** Lo que hay dentro de Personas, como pestañas. */
 private enum class Pestana(val titulo: String) {
     PERSONAS("Personas"),
-    SPLIT("Split"),
-    ME_DEBEN("Me deben"),
-    DEBO("Debo"),
+    SPLIT("Splits"),
 }
 
 /** Contenedor con la barra de abajo para moverse entre las secciones de la app. */
@@ -77,8 +72,7 @@ fun App(
     val scope = rememberCoroutineScope()
     // Desde un aviso o un widget se abre directo en su pestaña de Personas.
     val pestanaPedida = when {
-        abrir == Cobros.ABRIR_COBROS -> Pestana.ME_DEBEN
-        abrir == Deudas.ABRIR_DEBO -> Pestana.DEBO
+        abrir == Cobros.ABRIR_COBROS || abrir == Deudas.ABRIR_DEBO -> Pestana.PERSONAS
         abrir?.startsWith("split:") == true -> Pestana.SPLIT
         else -> null
     }
@@ -93,13 +87,13 @@ fun App(
     val sinRevisar by vm.crudasSinRevisar.collectAsStateWithLifecycle()
     var verRespaldo by rememberSaveable { mutableStateOf(false) }
     var verTope by rememberSaveable { mutableStateOf<String?>(null) }
-    // Perfil abierto en Personas, y lo que se abrió desde él en Me deben / Debo (para regresar al perfil).
+    // Perfil abierto en Personas (se conserva al ver un split desde él, para regresar).
     var personaAbierta by rememberSaveable { mutableStateOf<String?>(null) }
-    var conceptoDesdePersona by rememberSaveable { mutableStateOf<String?>(null) }
-    var deudaDesdePersona by rememberSaveable { mutableStateOf<Long?>(null) }
     // Desde el widget de split se abre directo ese split.
     var grupoAbierto by rememberSaveable { mutableStateOf(abrir?.takeIf { it.startsWith("split:") }?.removePrefix("split:")?.toLongOrNull()) }
     var grupoDesdePersona by rememberSaveable { mutableStateOf(false) }
+    // "Nuevo split" desde el botón Agregar de Personas.
+    var crearSplit by rememberSaveable { mutableStateOf(false) }
     val grupos by vm.grupos.collectAsStateWithLifecycle()
     val miembros by vm.miembros.collectAsStateWithLifecycle()
     val grupoGastos by vm.grupoGastos.collectAsStateWithLifecycle()
@@ -112,17 +106,14 @@ fun App(
         (todosAcuerdos.map { it.persona } + todasDeudas.map { it.persona } + miembros.map { it.persona })
             .map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { Personas.clave(it) }
     }
-    val olvidarPersona = {
-        conceptoDesdePersona = null
-        deudaDesdePersona = null
-        grupoDesdePersona = false
-    }
     val volverAPersona = {
-        olvidarPersona()
+        grupoDesdePersona = false
+        grupoAbierto = null
         pestana = Pestana.PERSONAS
     }
     val irAPestana = { p: Pestana ->
-        olvidarPersona()
+        grupoDesdePersona = false
+        crearSplit = false
         personaAbierta = null
         grupoAbierto = null
         pestana = p
@@ -145,23 +136,14 @@ fun App(
         when {
             verMapa -> verMapa = false
             verNotificaciones -> verNotificaciones = false
-            conceptoDesdePersona != null || deudaDesdePersona != null || grupoDesdePersona -> volverAPersona()
+            grupoDesdePersona -> volverAPersona()
             else -> irA(Seccion.INICIO)
         }
     }
 
     val pestanas: @Composable () -> Unit = {
-        // Cada pestaña mide lo que su texto; si no caben, se deslizan.
-        ScrollableTabRow(selectedTabIndex = pestana.ordinal, edgePadding = 0.dp) {
-            Pestana.entries.forEach { p ->
-                Tab(pestana == p, { if (pestana != p) irAPestana(p) }, text = {
-                    // El número va al lado: encima taparía el nombre.
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(p.titulo, maxLines = 1, softWrap = false)
-                        if (p == Pestana.ME_DEBEN && atrasados > 0) Badge { Text("$atrasados") }
-                    }
-                })
-            }
+        TabRow(selectedTabIndex = pestana.ordinal) {
+            Pestana.entries.forEach { p -> Tab(pestana == p, { if (pestana != p) irAPestana(p) }, text = { Text(p.titulo) }) }
         }
     }
 
@@ -169,7 +151,7 @@ fun App(
         // Los márgenes del sistema los pone cada pantalla; aquí solo cuenta la barra de abajo.
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Seccion.entries.forEach { s ->
                     NavigationBarItem(
                         selected = seccion == s,
@@ -206,17 +188,33 @@ fun App(
                     Seccion.TARJETAS -> PantallaTarjetas(vm)
                     Seccion.PERSONAS -> when (pestana) {
                         Pestana.PERSONAS -> {
-                            val acuerdos by vm.acuerdos.collectAsStateWithLifecycle()
-                            val deudas by vm.deudas.collectAsStateWithLifecycle()
                             val movs by vm.deudaMovs.collectAsStateWithLifecycle()
+                            val ingresos by vm.ingresosRecientes.collectAsStateWithLifecycle()
+                            val salidas by vm.transferenciasRecientes.collectAsStateWithLifecycle()
                             PantallaPersonas(
-                                remember(acuerdos, cobros, deudas, movs, datosGrupos) { Personas.perfiles(acuerdos, cobros, deudas, movs, datosGrupos.porPersona()) },
+                                remember(todosAcuerdos, cobros, todasDeudas, movs, datosGrupos) { Personas.perfiles(todosAcuerdos, cobros, todasDeudas, movs, datosGrupos.porPersona()) },
+                                ingresos, salidas, conocidas,
+                                acciones = remember {
+                                    AccionesPersonas(
+                                        crearAcuerdo = { vm.crearAcuerdo(it) },
+                                        editarAcuerdo = { vm.editarAcuerdo(it) },
+                                        marcar = { c, pagado, abono -> vm.marcarCobro(c, pagado, abono) },
+                                        cambiarMonto = { c, m -> vm.cambiarMontoCobro(c, m) },
+                                        terminarAcuerdo = { vm.terminarAcuerdo(it) },
+                                        borrarAcuerdo = { vm.borrarAcuerdo(it) },
+                                        crearDeuda = { p, debes, tarifa, preguntar -> vm.crearDeuda(p, debes, tarifa, preguntar) },
+                                        editarDeuda = { vm.editarDeuda(it) },
+                                        borrarDeuda = { vm.borrarDeuda(it) },
+                                        anotar = { vm.anotarEnDeuda(it) },
+                                        editarMov = { vm.editarDeudaMov(it) },
+                                        borrarMov = { vm.borrarDeudaMov(it) },
+                                        renombrar = { p, n -> vm.renombrarPersona(p, n) },
+                                    )
+                                },
                                 abierta = personaAbierta,
                                 onAbrir = { personaAbierta = it },
-                                onAbrirConcepto = { conceptoDesdePersona = it; pestana = Pestana.ME_DEBEN },
-                                onAbrirDeuda = { deudaDesdePersona = it; pestana = Pestana.DEBO },
                                 onAbrirGrupo = { grupoAbierto = it; grupoDesdePersona = true; pestana = Pestana.SPLIT },
-                                onRenombrar = vm::renombrarPersona,
+                                onNuevoSplit = { irAPestana(Pestana.SPLIT); crearSplit = true },
                                 pestanas = pestanas,
                             )
                         }
@@ -231,42 +229,9 @@ fun App(
                                 onGuardarGasto = vm::guardarGrupoGasto,
                                 onBorrarGasto = vm::borrarGrupoGasto,
                                 pestanas = pestanas,
+                                crear = crearSplit,
+                                onCreado = { crearSplit = false },
                                 versionTickets = vm.ticketsCambiados.collectAsStateWithLifecycle().value,
-                            )
-                        }
-                        Pestana.ME_DEBEN -> {
-                            val acuerdos by vm.acuerdos.collectAsStateWithLifecycle()
-                            val ingresos by vm.ingresosRecientes.collectAsStateWithLifecycle()
-                            PantallaCobros(
-                                acuerdos, cobros, ingresos,
-                                onCrear = vm::crearAcuerdo,
-                                onEditar = vm::editarAcuerdo,
-                                onMarcar = vm::marcarCobro,
-                                onCambiarMonto = vm::cambiarMontoCobro,
-                                onTerminar = vm::terminarAcuerdo,
-                                onBorrar = vm::borrarAcuerdo,
-                                pestanas = pestanas,
-                                inicial = conceptoDesdePersona,
-                                conocidas = conocidas,
-                                onVolver = if (conceptoDesdePersona != null) volverAPersona else null,
-                            )
-                        }
-                        Pestana.DEBO -> {
-                            val deudas by vm.deudas.collectAsStateWithLifecycle()
-                            val movs by vm.deudaMovs.collectAsStateWithLifecycle()
-                            val salidas by vm.transferenciasRecientes.collectAsStateWithLifecycle()
-                            PantallaDebo(
-                                deudas, movs, salidas,
-                                onCrear = vm::crearDeuda,
-                                onEditar = vm::editarDeuda,
-                                onBorrar = vm::borrarDeuda,
-                                onAnotar = vm::anotarEnDeuda,
-                                onEditarMov = vm::editarDeudaMov,
-                                onBorrarMov = vm::borrarDeudaMov,
-                                pestanas = pestanas,
-                                inicial = deudaDesdePersona,
-                                conocidas = conocidas,
-                                onVolver = if (deudaDesdePersona != null) volverAPersona else null,
                             )
                         }
                     }

@@ -20,6 +20,7 @@ import androidx.work.WorkerParameters
 import com.misfinanzas.data.Deuda
 import com.misfinanzas.data.DeudaMov
 import com.misfinanzas.data.FinanzasDb
+import com.misfinanzas.data.Transaccion
 import com.misfinanzas.ui.dinero
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +53,27 @@ object Deudas {
 
     fun saldo(movs: List<DeudaMov>): Double =
         movs.sumOf { if (it.tipo == ABONO) -it.monto else it.monto }
+
+    /**
+     * Transferencias que podrían ser un abono a [d]: como mucho lo que debes y no más viejas que la
+     * libreta. [fuera]: las ya ligadas o descartadas.
+     */
+    fun posiblesAbonos(d: Deuda, saldo: Double, salidas: List<Transaccion>, fuera: Set<Long>): List<Transaccion> =
+        if (saldo <= 0) emptyList()
+        else salidas.filter { it.id !in fuera && it.monto <= saldo + 2 && it.fecha >= d.creada - 7L * 86_400_000L }
+
+    /** ¿El movimiento trae el nombre de la persona? Solo esas transferencias se preguntan en la lista de Personas. */
+    fun mencionaA(persona: String, t: Transaccion): Boolean {
+        val nombre = Personas.clave(persona).substringBefore(" ")
+        return nombre.length >= 3 && Personas.clave("${t.comercio} ${t.nota}").split(Regex("[^\\p{L}\\d]+")).any { it == nombre }
+    }
+
+    /** Transferencias que ya dijiste que no son abonos (para no volver a preguntar). */
+    fun descartadas(ctx: Context): Set<Long> =
+        prefs(ctx).getStringSet("no_son_abono", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+
+    fun descartar(ctx: Context, transaccionId: Long) =
+        prefs(ctx).edit().putStringSet("no_son_abono", (descartadas(ctx) + transaccionId).map { it.toString() }.toSet()).apply()
 
     fun inicioSemana(dia: LocalDate): LocalDate = dia.minusDays((dia.dayOfWeek.value - 1).toLong())
 

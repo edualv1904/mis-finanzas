@@ -77,4 +77,13 @@ class PersonasTest {
         assertTrue(Personas.parecido("mariane", "mariana"))
         assertFalse(Personas.parecido("luis", "ana"))
     }
+
+    @Test fun loDeUnaVezSeDebeDesdeQueLoDas() {
+        val prestamo = Acuerdo(id = 1, persona = "Ana", concepto = "Préstamo", monto = 500.0, dia = 28, desde = "2026-12", meses = 1)
+        val mensual = Acuerdo(id = 2, persona = "Ana", concepto = "Spotify", monto = 40.0, dia = 28, desde = "2026-12")
+        val cobros = listOf(1L, 2L).map { Cobro(id = it, acuerdoId = it, mes = "2026-12", numero = 1, monto = if (it == 1L) 500.0 else 40.0, vence = 1_000) }
+        val p = Personas.perfiles(listOf(prestamo, mensual), cobros, emptyList(), emptyList()).single()
+        assertEquals(500.0, p.teDebe(500), 0.001)
+        assertEquals(540.0, p.teDebe(2_000), 0.001)
+    }
 }
