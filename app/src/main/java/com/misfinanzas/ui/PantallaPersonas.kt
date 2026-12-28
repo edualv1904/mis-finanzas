@@ -87,6 +87,7 @@ class AccionesPersonas(
     val marcar: (Cobro, pagado: Long?, abonoId: Long?) -> Unit = { _, _, _ -> },
     val cambiarMonto: (Cobro, Double) -> Unit = { _, _ -> },
     val terminarAcuerdo: (Acuerdo) -> Unit = {},
+    val reactivarAcuerdo: (Acuerdo) -> Unit = {},
     val borrarAcuerdo: (Acuerdo) -> Unit = {},
     val crearDeuda: (persona: String, debesAhora: Double?, tarifa: Double?, preguntar: Boolean) -> Unit = { _, _, _, _ -> },
     val editarDeuda: (Deuda) -> Unit = {},
@@ -157,7 +158,8 @@ fun PantallaPersonas(
         })
     }
     val tarjetaAbono: @Composable (Deuda, Transaccion) -> Unit = { d, t ->
-        TarjetaPosibleAbono(d, t, onSi = {
+        val anotado = Deudas.yaAnotado(d, t, movs)
+        TarjetaPosibleAbono(d, t, anotado, onEsEse = { anotado?.let { acciones.editarMov(it.copy(transaccionId = t.id)) } }, onSi = {
             acciones.anotar(DeudaMov(deudaId = d.id, fecha = t.fecha, monto = t.monto, tipo = Deudas.ABONO, nota = "Transferencia", transaccionId = t.id))
         }, onNo = { Deudas.descartar(ctx, t.id); noSonAbono = Deudas.descartadas(ctx) })
     }
@@ -172,7 +174,9 @@ fun PantallaPersonas(
         topBar = {
             when {
                 concepto != null -> BarraVolver(conceptos.getValue(concepto).first().concepto, { conceptoAbierto = null }) {
-                    BotonTexto("Editar a todos", { encima = Encima.EditarTodos(conceptos.getValue(concepto)) })
+                    // Los terminados no se tocan: editarlos no debe volver a cobrarles.
+                    val activos = conceptos.getValue(concepto).filter { it.activo }
+                    if (activos.isNotEmpty()) BotonTexto("Editar a todos", { encima = Encima.EditarTodos(activos) })
                 }
                 perfil != null -> BarraVolver(perfil.nombre, { onAbrir(null) }) { BotonTexto("Cambiar nombre", { encima = Encima.Renombrar(perfil) }) }
                 else -> Column {
@@ -245,7 +249,7 @@ fun PantallaPersonas(
         is Encima.VerAcuerdo -> porId[e.id]?.let { a ->
             DetalleAcuerdo(
                 a, cobros.filter { it.acuerdoId == a.id }, onCobro = { cobroAbierto = it }, onEditar = { encima = Encima.EditarAcuerdo(a) },
-                onTerminar = { acciones.terminarAcuerdo(a); cerrar() }, onBorrar = { acciones.borrarAcuerdo(a); cerrar() }, onCerrar = cerrar,
+                onTerminar = { acciones.terminarAcuerdo(a); cerrar() }, onReactivar = { acciones.reactivarAcuerdo(a); cerrar() }, onBorrar = { acciones.borrarAcuerdo(a); cerrar() }, onCerrar = cerrar,
             )
         }
         is Encima.LeDebo -> FormularioLeDebo(
@@ -471,11 +475,21 @@ private fun TarjetaDeposito(d: Cobros.Deposito, porId: Map<Long, Acuerdo>, onCon
 
 /** Salió una transferencia que pudo ser un abono a lo que debes. */
 @Composable
-private fun TarjetaPosibleAbono(d: Deuda, t: Transaccion, onSi: () -> Unit, onNo: () -> Unit) {
+private fun TarjetaPosibleAbono(d: Deuda, t: Transaccion, anotado: DeudaMov?, onEsEse: () -> Unit, onSi: () -> Unit, onNo: () -> Unit) {
     Tarjeta(borde = bordeSuave(), espacio = 12.dp) {
         Encabezado("Transferencia enviada", "${t.tarjeta} · ${t.comercio} · ${corta(t.fecha)}", dinero(t.monto))
-        Text("¿Fue un abono a ${d.persona}?", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            if (anotado == null) "¿Fue un abono a ${d.persona}?"
+            else "El ${corta(anotado.fecha)} anotaste un abono a ${d.persona} por lo mismo. ¿Es ese?",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (anotado != null) {
+            BotonPrincipal("Es el que ya anoté", onEsEse, Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BotonBorde("Es otro abono", onSi, Modifier.weight(1f))
+                BotonBorde("No es esto", onNo, Modifier.weight(1f))
+            }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BotonPrincipal("Sí, fue abono", onSi, Modifier.weight(1f))
             BotonBorde("No es esto", onNo)
         }
@@ -534,7 +548,8 @@ private fun LazyListScope.perfilDe(
         items(abonos, key = { "abo${it.second.id}" }) { (d, t) -> tarjetaAbono(d, t) }
     }
 
-    val activos = p.acuerdos.filter { it.activo }
+    // Uno terminado con un pago deshecho también tiene algo pendiente.
+    val activos = p.acuerdos.filter { a -> a.activo || p.cobros.any { it.acuerdoId == a.id && it.pagado == null } }
     if (activos.isNotEmpty()) item(key = "te-debe") { Seccion("Te debe", alFinal = dinero(debidos.sumOf { it.monto }), colorFinal = Ingreso) }
     items(activos, key = { "ac${it.id}" }) { a ->
         val suyos = p.cobros.filter { it.acuerdoId == a.id }
@@ -614,7 +629,7 @@ private fun LazyListScope.perfilDe(
         }
     }
 
-    val terminados = p.acuerdos.filter { !it.activo }
+    val terminados = p.acuerdos - activos.toSet()
     if (terminados.isNotEmpty()) item(key = "terminados") { Seccion("Cobros terminados") }
     items(terminados, key = { "te${it.id}" }) { a ->
         Row(Modifier.fillMaxWidth().clickable { onEncima(Encima.VerAcuerdo(a.id)) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

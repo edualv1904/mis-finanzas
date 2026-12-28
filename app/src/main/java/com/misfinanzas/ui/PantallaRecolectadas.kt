@@ -124,7 +124,7 @@ fun PantallaRecolectadas(
             arriba = {
                 Tarjeta(espacio = 4.dp) {
                     Rotulo("${nombreApp(n.paquete)} · ${textoDia(diaDe(n.fecha))} ${hora(n.fecha)}")
-                    Text(listOf(n.titulo, n.texto).filter { it.isNotBlank() }.joinToString("\n"), style = MaterialTheme.typography.bodyMedium)
+                    Text(sinMontos(listOf(n.titulo, n.texto).filter { it.isNotBlank() }.joinToString("\n")), style = MaterialTheme.typography.bodyMedium)
                 }
                 if (t.id != 0L) Detalle("Este aviso ya está registrado: aquí lo puedes corregir.")
             },
@@ -152,8 +152,8 @@ private fun Aviso(n: NotificacionCruda, onEtiquetar: (NotificacionCruda, String?
         Detalle("${textoDia(diaDe(n.fecha))} ${hora(n.fecha)}")
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (n.titulo.isNotBlank()) Text(n.titulo, style = MaterialTheme.typography.titleSmall)
-        if (n.texto.isNotBlank()) Text(n.texto, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (n.titulo.isNotBlank()) Text(sinMontos(n.titulo), style = MaterialTheme.typography.titleSmall)
+        if (n.texto.isNotBlank()) Text(sinMontos(n.texto), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (n.etiqueta == null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

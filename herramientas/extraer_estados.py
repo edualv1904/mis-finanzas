@@ -57,7 +57,7 @@ def clasificar(m: Mov) -> str:
         return "iva"
     if re.search(r"INTERES", d):
         return "interes"
-    if re.search(r"COMISION|ANUALIDAD|REP\.ROBO|REPOSICION", d):
+    if re.search(r"COMISION(?! FED)|ANUALIDAD|REP\.ROBO|REPOSICION", d):
         return "comision"
     return "compra"
 

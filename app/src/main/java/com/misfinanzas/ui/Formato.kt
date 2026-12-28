@@ -28,6 +28,12 @@ fun dineroSplit(monto: Double): String = dinero(monto, mostrar = true)
 
 const val OCULTO = "$ ••••"
 
+private val montoEnTexto = Regex("""\$\s?\d[\d,.]*\d|\$\s?\d""")
+
+/** El texto de un aviso, sin sus cantidades si están ocultas. */
+fun sinMontos(texto: String, ocultar: Boolean = Ajustes.saldosOcultos): String =
+    if (ocultar) montoEnTexto.replace(texto) { OCULTO } else texto
+
 fun diaDe(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
 
 fun textoDia(d: LocalDate): String = when (d) {

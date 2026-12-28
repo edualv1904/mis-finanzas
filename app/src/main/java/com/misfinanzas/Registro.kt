@@ -93,7 +93,8 @@ object Registro {
                 )
                 dao.actualizar(junta)
                 refrescarWidgets(ctx)
-                if (pasarAPesos) revisarLimites(ctx, junta) // apenas ahora cuenta
+                // Apenas ahora cuenta: ya está en pesos, o BBVA avisó primero sin decir que era una compra.
+                if (pasarAPesos || (gemela.tipo != Tipos.GASTO && junta.tipo == Tipos.GASTO)) revisarLimites(ctx, junta)
                 return Resultado.FUSIONADO
             }
 
@@ -469,6 +470,7 @@ object Registro {
             lat = lugar.lat, lon = lugar.lon, lugar = lugar.lugar,
         ))
         dao.religarSplit(quitar.id, conservar.id.takeIf { dao.gastoDeMovimiento(it) == null })
+        if (dao.gastoDeMovimiento(conservar.id)?.tipo == Grupos.PAGO) Grupos.ligarDeposito(dao, conservar.id)
         dao.religarCobros(quitar.id, conservar.id)
         dao.religarDeudas(quitar.id, conservar.id)
         if (quitar.tipo == Tipos.MSI) dao.borrarMensualidades(Meses.prefijo(quitar.id))

@@ -102,4 +102,20 @@ class AlcanzaTest {
         assertEquals(x, Alcanza.leer(Alcanza.escribir(x)))
         assertNull(Alcanza.leer("roto"))
     }
+
+    @Test fun unDepositoMarcadoComoTransferenciaSuma() {
+        val aviso = "bbva|BBVA|Abono a tu cuenta *1234 de \$5,000.00|1"
+        val dep = mov(3, 20, 5_000.0, Tarjetas.BBVA_DEBITO, Tipos.TRANSFERENCIA).copy(claveUnica = aviso)
+        assertEquals(6_000.0, calc(listOf(dep)).saldo, 0.001)
+        assertEquals(6_000.0, calc(listOf(dep.copy(claveUnica = "wallet|k", claveVinculada = aviso))).saldo, 0.001)
+    }
+
+    @Test fun elMismoAvisoNoSeRepiteCadaDia() {
+        fun e(d: LocalDate, n: String = "Azul") = Alcanza.Evento(d, n, -1.0)
+        val manana = hoy.plusDays(1)
+        assertEquals(Alcanza.claveAviso(e(hoy), hoy), Alcanza.claveAviso(e(manana), manana))
+        assertFalse(Alcanza.claveAviso(e(hoy), hoy) == Alcanza.claveAviso(e(hoy, "Otro"), hoy))
+        assertEquals(Alcanza.claveAviso(e(manana), hoy), Alcanza.claveAviso(e(manana), hoy.minusDays(3)))
+        assertFalse(Alcanza.claveAviso(e(manana), hoy) == Alcanza.claveAviso(e(manana.plusDays(1)), hoy))
+    }
 }

@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.misfinanzas.data.FinanzasDb
+import com.misfinanzas.data.Transaccion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -50,13 +51,23 @@ object Ubicacion {
     fun hayPermisoSiempre(ctx: Context) = hayPermiso(ctx) && (Build.VERSION.SDK_INT < 29 ||
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED)
 
-    /** Tras registrar un pago nuevo por notificación: le pone dónde estabas, si fue en persona. */
-    suspend fun anotar(ctx: Context, clave: String, fechaPago: Long) {
+    /** Movimientos a los que ya se les está buscando el lugar: los dos avisos de una compra llegan casi juntos. */
+    private val buscando = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+
+    /** ¿Hay que ponerle lugar? El retraso se mide desde la compra: el segundo aviso puede llegar horas después. */
+    internal fun faltaLugar(t: Transaccion, ahora: Long) =
+        t.tipo == Tipos.GASTO && t.lat == null && ahora - t.fecha <= MAX_RETRASO_MS && !esEnLinea(t.comercio)
+
+    /** Tras un aviso de pago ([clave], de [fecha]): le pone a su movimiento dónde estabas, si fue en persona. */
+    suspend fun anotar(ctx: Context, clave: String, fecha: Long) {
         if (!hayPermiso(ctx)) return
-        if (System.currentTimeMillis() - fechaPago > MAX_RETRASO_MS) return
+        val t = FinanzasDb.get(ctx).dao().deAviso(clave, clave, fecha) ?: return
+        if (!faltaLugar(t, System.currentTimeMillis()) || !buscando.add(t.id)) return
+        try { ponerLugar(ctx, t) } finally { buscando.remove(t.id) }
+    }
+
+    private suspend fun ponerLugar(ctx: Context, t: Transaccion) {
         val dao = FinanzasDb.get(ctx).dao()
-        val t = dao.porClave(clave) ?: return
-        if (t.tipo != Tipos.GASTO || esEnLinea(t.comercio)) return
         val punto = actual(ctx)
         if (punto == null) {
             Log.i(TAG, "Sin ubicación para ${t.comercio}")

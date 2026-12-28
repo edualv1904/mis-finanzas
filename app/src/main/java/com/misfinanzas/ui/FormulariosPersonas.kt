@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.misfinanzas.Montos
 import com.misfinanzas.Cobros
 import com.misfinanzas.Deudas
 import com.misfinanzas.R
@@ -68,7 +69,7 @@ fun FormularioMeDebe(
     var elegidas by remember { mutableStateOf(if (grupo == null) listOfNotNull(inicial?.persona ?: persona) else emptyList()) }
     var escrito by remember { mutableStateOf("") }
     var concepto by remember { mutableStateOf(base?.concepto ?: "") }
-    var monto by remember { mutableStateOf(base?.monto?.let { "%.2f".format(it) } ?: "") }
+    var monto by remember { mutableStateOf(base?.monto?.let { Montos.paraCampo(it) } ?: "") }
     var dia by remember { mutableStateOf((base?.dia ?: LocalDate.now().dayOfMonth).toString()) }
     var tipo by remember {
         mutableStateOf(when (base?.meses) { null -> if (base == null) tipoInicial else TipoCobro.CADA_MES; 1 -> TipoCobro.UNA_VEZ; else -> TipoCobro.MESES })
@@ -157,7 +158,7 @@ fun FormularioLeDebo(
     val quien = conEscrito(elegidas, escrito, conocidas, varias = false).firstOrNull() ?: ""
     var debes by remember { mutableStateOf("") }
     var porSesion by remember { mutableStateOf(inicial?.tarifa != null) }
-    var tarifa by remember { mutableStateOf(inicial?.tarifa?.let { "%.2f".format(it) } ?: "") }
+    var tarifa by remember { mutableStateOf(inicial?.tarifa?.let { Montos.paraCampo(it) } ?: "") }
     var preguntar by remember { mutableStateOf(inicial?.preguntarSabado ?: true) }
     var borrando by remember { mutableStateOf(false) }
     val tarifaN = leerMonto(tarifa)
@@ -212,7 +213,7 @@ fun FormularioAnotar(
             Deudas.diaDeSesion(hoy, viernes).takeIf { it.isBefore(hoy.minusDays(1)) }?.let { add(nombre to it) }
         }
     }
-    var monto by remember { mutableStateOf(deuda.tarifa?.takeIf { sesion }?.let { "%.2f".format(it) } ?: "") }
+    var monto by remember { mutableStateOf(deuda.tarifa?.takeIf { sesion }?.let { Montos.paraCampo(it) } ?: "") }
     var dia by remember { mutableStateOf(hoy) }
     var como by remember { mutableStateOf<String?>(null) }
     val n = leerMonto(monto)
@@ -262,7 +263,7 @@ fun DialogoCobro(
     onCambiarMonto: (Cobro, Double) -> Unit,
     onCerrar: () -> Unit,
 ) {
-    var monto by remember(c.id) { mutableStateOf("%.2f".format(c.monto)) }
+    var monto by remember(c.id) { mutableStateOf(Montos.paraCampo(c.monto)) }
     val m = leerMonto(monto)
     AlertDialog(
         onDismissRequest = onCerrar,
@@ -298,6 +299,7 @@ fun DetalleAcuerdo(
     onCobro: (Cobro) -> Unit,
     onEditar: () -> Unit,
     onTerminar: () -> Unit,
+    onReactivar: () -> Unit,
     onBorrar: () -> Unit,
     onCerrar: () -> Unit,
 ) {
@@ -339,6 +341,12 @@ fun DetalleAcuerdo(
             if (a.activo) {
                 FilaAccion("Terminar", "Ya no se cobra; lo pagado se queda en el historial", R.drawable.ic_check_circle, onClick = { confirmar = "terminar" })
                 Linea(Modifier.padding(horizontal = 16.dp))
+            } else if (!Cobros.cerradoSolo(a, suyos)) {
+                FilaAccion(
+                    "Volver a activar", if (a.meses == null) "Se cobra desde este mes; los que estuvo parado no" else "Se cobran los meses que faltaban",
+                    R.drawable.ic_check_circle, onClick = onReactivar,
+                )
+                Linea(Modifier.padding(horizontal = 16.dp))
             }
             FilaAccion("Borrar", "Elimina el cobro y todo su historial", peligro = true, onClick = { confirmar = "borrar" })
         }
@@ -352,7 +360,7 @@ fun DetalleAcuerdo(
 /** Corregir o borrar un renglón de la libreta de lo que debes. */
 @Composable
 fun DialogoRenglon(m: DeudaMov, onEditar: (DeudaMov) -> Unit, onBorrar: (DeudaMov) -> Unit, onCerrar: () -> Unit) {
-    var monto by remember(m.id) { mutableStateOf("%.2f".format(m.monto)) }
+    var monto by remember(m.id) { mutableStateOf(Montos.paraCampo(m.monto)) }
     val n = leerMonto(monto)
     AlertDialog(
         onDismissRequest = onCerrar,

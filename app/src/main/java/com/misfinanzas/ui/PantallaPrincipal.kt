@@ -176,7 +176,7 @@ fun PantallaPrincipal(
             onDuplicadoDe = { conservar -> vm.marcarDuplicado(t, conservar); editando = null },
             onCompartir = { compartiendo = t; editando = null }
                 .takeIf { grupos != null && t.id != 0L && t.enPesos && t.tipo == Tipos.GASTO },
-            enGrupo = grupos?.deTransaccion(t.id)?.let { x ->
+            enGrupo = grupos?.deTransaccion(t.id)?.takeIf { it.tipo == com.misfinanzas.Grupos.GASTO }?.let { x ->
                 "En ${grupos.grupos.firstOrNull { it.id == x.grupoId }?.nombre ?: "un split"} · tu parte ${dinero(t.mio)}"
             },
         )
@@ -244,7 +244,7 @@ private fun AvisoPermiso(abrir: () -> Unit) =
 @Composable
 private fun AvisoCallado(calladoMs: Long, reconectar: () -> Unit) = Alerta(
     "No están entrando notificaciones",
-    "Llevo ${calladoMs / 3_600_000L} horas sin recibir ninguna. Android a veces desconecta la app; los pagos de estas horas hay que agregarlos a mano.",
+    "Llevo ${calladoMs / 3_600_000L} horas sin recibir ninguna. Android a veces desconecta la app. Primero reconecta: los avisos que sigan en la barra entran solos. Después agrega a mano solo lo que falte.",
     "Reconectar", reconectar,
 )
 

@@ -46,6 +46,7 @@ object Deudas {
     private const val PREFS = "debo"
     private const val EXTRA_DEUDA = "deuda"
     private const val EXTRA_RESPUESTA = "respuesta"
+    private const val EXTRA_SEMANA = "semana"
 
     /** El sábado desde esta hora te pregunta si fuiste (y el domingo todo el día, si no contestaste). */
     const val HORA_PREGUNTA = 18
@@ -61,7 +62,7 @@ object Deudas {
      */
     fun posiblesAbonos(d: Deuda, saldo: Double, salidas: List<Transaccion>, fuera: Set<Long>): List<Transaccion> =
         if (saldo <= 0) emptyList()
-        else salidas.filter { it.id !in fuera && it.monto <= saldo + 2 && it.fecha >= d.creada - 7L * 86_400_000L }
+        else salidas.filter { !it.entro && it.id !in fuera && it.monto <= saldo + 2 && it.fecha >= d.creada - 7L * 86_400_000L }
 
     /** ¿El movimiento trae el nombre de la persona? Solo esas transferencias se preguntan en la lista de Personas. */
     fun mencionaA(persona: String, t: Transaccion): Boolean {
@@ -92,6 +93,18 @@ object Deudas {
         return esHora && !huboSesion && semanaPreguntada != inicioSemana(ahora.toLocalDate()).toEpochDay()
     }
 
+    /**
+     * De qué semana era la pregunta que se contesta en [ahora]. Solo se pregunta el sábado en la tarde o el domingo:
+     * si contestas entre el lunes y el sábado en la mañana, era la de la semana pasada.
+     */
+    fun semanaDePregunta(ahora: LocalDateTime): LocalDate =
+        inicioSemana(ahora.toLocalDate()).let { if (tocaPreguntar(ahora, null, false)) it else it.minusWeeks(1) }
+
+    /** El abono que ya habías anotado a mano y que puede ser esta transferencia: mismo monto y a una semana o menos. */
+    fun yaAnotado(d: Deuda, t: Transaccion, movs: List<DeudaMov>): DeudaMov? =
+        movs.filter { it.deudaId == d.id && it.tipo == ABONO && it.transaccionId == null && kotlin.math.abs(it.monto - t.monto) < 0.01 && kotlin.math.abs(it.fecha - t.fecha) <= 7 * 86_400_000L }
+            .minByOrNull { kotlin.math.abs(it.fecha - t.fecha) }
+
     fun mediodia(dia: LocalDate, zona: ZoneId = ZoneId.systemDefault()): Long =
         dia.atTime(12, 0).atZone(zona).toInstant().toEpochMilli()
 
@@ -121,7 +134,7 @@ object Deudas {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun marcarPreguntada(ctx: Context, deudaId: Long, dia: LocalDate) =
-        prefs(ctx).edit().putLong("semana_$deudaId", inicioSemana(dia).toEpochDay()).apply()
+        prefs(ctx).edit().putLong("semana_$deudaId", maxOf(prefs(ctx).getLong("semana_$deudaId", -1), inicioSemana(dia).toEpochDay())).apply()
 
     suspend fun preguntarSiFuiste(ctx: Context) {
         val dao = FinanzasDb.get(ctx).dao()
@@ -142,16 +155,18 @@ object Deudas {
         }
     }
 
-    /** Contestaste desde la notificación: anota la sesión (o no) y te dice cuánto debes. */
-    suspend fun contestar(ctx: Context, deudaId: Long, respuesta: String) {
+    /**
+     * Contestaste desde la notificación: anota la sesión (o no) y te dice cuánto debes. [semana]: la de la
+     * pregunta, aunque contestes días después.
+     */
+    suspend fun contestar(ctx: Context, deudaId: Long, respuesta: String, semana: LocalDate) {
         val dao = FinanzasDb.get(ctx).dao()
         val d = dao.deudaPorId(deudaId) ?: return
-        val hoy = LocalDate.now()
-        marcarPreguntada(ctx, d.id, hoy)
+        marcarPreguntada(ctx, d.id, semana)
         val texto = when (respuesta) {
-            "no" -> "Va, esta semana no fuiste."
+            "no" -> "Va, esa semana no fuiste."
             else -> {
-                val dia = diaDeSesion(hoy, viernes = respuesta == "vie")
+                val dia = diaDeSesion(semana, viernes = respuesta == "vie")
                 val m = anotarSesion(ctx, d, dia)
                 "Anotada la sesión del ${if (respuesta == "vie") "viernes" else "sábado"} (${dinero(m?.monto ?: 0.0, mostrar = true)})."
             }
@@ -185,7 +200,8 @@ object Deudas {
             listOf("vie" to "Sí, el viernes", "sab" to "Sí, el sábado", "no" to "No fui").forEachIndexed { i, (r, etiqueta) ->
                 val accion = PendingIntent.getBroadcast(
                     ctx, 400 + d.id.toInt() * 10 + i,
-                    Intent(ctx, RespuestaDeudaReceiver::class.java).putExtra(EXTRA_DEUDA, d.id).putExtra(EXTRA_RESPUESTA, r),
+                    Intent(ctx, RespuestaDeudaReceiver::class.java).putExtra(EXTRA_DEUDA, d.id).putExtra(EXTRA_RESPUESTA, r)
+                        .putExtra(EXTRA_SEMANA, inicioSemana(LocalDate.now()).toEpochDay()),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 b.addAction(0, etiqueta, accion)
@@ -201,6 +217,10 @@ object Deudas {
             PeriodicWorkRequestBuilder<DeudasWorker>(2, TimeUnit.HOURS).build(),
         )
     }
+
+    /** Las notificaciones de versiones anteriores no traen la semana: se deduce. */
+    internal fun semana(intent: Intent, ahora: LocalDateTime = LocalDateTime.now()): LocalDate =
+        intent.getLongExtra(EXTRA_SEMANA, -1).takeIf { it >= 0 }?.let(LocalDate::ofEpochDay) ?: semanaDePregunta(ahora)
 
     internal fun leer(intent: Intent) = intent.getLongExtra(EXTRA_DEUDA, -1) to intent.getStringExtra(EXTRA_RESPUESTA)
 }
@@ -223,7 +243,7 @@ class RespuestaDeudaReceiver : BroadcastReceiver() {
         val pendiente = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                Deudas.contestar(ctx.applicationContext, deudaId, respuesta)
+                Deudas.contestar(ctx.applicationContext, deudaId, respuesta, Deudas.semana(intent))
             } finally {
                 pendiente.finish()
             }

@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import com.misfinanzas.Ajustes
 import com.misfinanzas.Montos
 
 /**
@@ -35,16 +36,23 @@ fun CampoMonto(
     habilitado: Boolean = true,
     /** El monto principal de un formulario: cifra grande y borde marcado. */
     grande: Boolean = false,
+    /** Con "ocultar cantidades", lo que ya traía sale con puntos; al escribir se reemplaza completo. En Splits no aplica. */
+    ocultar: Boolean = Ajustes.saldosOcultos,
 ) {
+    var sinTocar by remember { mutableStateOf(valor.isNotBlank()) }
+    val tapado = ocultar && sinTocar && valor.isNotBlank()
     val cifra = if (grande) MaterialTheme.typography.displaySmall else LocalTextStyle.current
     var enfocado by remember { mutableStateOf(false) }
     OutlinedTextField(
-        value = valor,
-        onValueChange = { onCambio(Montos.limpiar(it)) },
+        value = if (!tapado) valor else if (enfocado) "" else PUNTOS,
+        onValueChange = {
+            // Tapado solo se cambia escribiendo: si nada más lo tocas, se queda con lo que tenía.
+            if (!tapado || it.isNotEmpty() && it != PUNTOS) { sinTocar = false; onCambio(Montos.limpiar(it)) }
+        },
         modifier = modifier.onFocusChanged { f ->
             if (f.isFocused != enfocado) {
                 enfocado = f.isFocused
-                val nuevo = if (enfocado) Montos.sinCentavosEnCero(valor) else Montos.conCentavos(valor)
+                val nuevo = if (tapado) valor else if (enfocado) Montos.sinCentavosEnCero(valor) else Montos.conCentavos(valor)
                 if (nuevo != valor) onCambio(nuevo)
             }
         },
@@ -61,10 +69,12 @@ fun CampoMonto(
         isError = error,
         enabled = habilitado,
         singleLine = true,
-        visualTransformation = ConComas,
+        visualTransformation = if (tapado) VisualTransformation.None else ConComas,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
     )
 }
+
+private const val PUNTOS = "••••"
 
 private object ConComas : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {

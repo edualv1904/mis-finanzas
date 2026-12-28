@@ -69,10 +69,11 @@ class WalletListener : NotificationListenerService() {
             Log.i(TAG, "$resultado: $pago")
             if (resultado == Registro.Resultado.NUEVO) {
                 Bitacora.anotar(applicationContext, Bitacora.Area.MOVIMIENTOS, "Registré un aviso de ${fuente.id}")
-                Ubicacion.anotar(applicationContext, clave, fecha)
                 // Una transferencia que te llega puede ser el pago de alguien que te debe.
                 if (pago.tipo == Tipos.INGRESO) Cobros.alRecibirAbono(applicationContext, pago.monto)
             }
+            // También al juntar dos avisos: si BBVA llegó primero, hasta ahora se sabe que fue una compra.
+            if (resultado != Registro.Resultado.REPETIDO) Ubicacion.anotar(applicationContext, clave, fecha)
         }
     }
 

@@ -113,7 +113,7 @@ object Alcanza {
             it.tarjeta == Tarjetas.BBVA_DEBITO && it.enPesos && it.fecha > ajuste.momento && it.dia(zona) <= hoy &&
                 it.fuente != "estado" && it.tipo in setOf(Tipos.INGRESO, Tipos.GASTO, Tipos.TRANSFERENCIA)
         }
-        val saldo = escrito + vistos.sumOf { if (it.tipo == Tipos.INGRESO) it.monto else -it.monto }
+        val saldo = escrito + vistos.sumOf { if (it.entro) it.monto else -it.monto }
 
         val ciclos = tarjetas.associateWith { Ciclos.para(it.diaCorte, it.diaLimite, hoy) }
         val hasta = ciclos.values.maxOfOrNull { it.limiteProximo } ?: hoy.plusDays(45)
@@ -183,6 +183,8 @@ object Alcanza {
 
     // ---------- Guardado y aviso ----------
 
+    private const val AVISADO = "avisado_de"
+
     var ajuste by mutableStateOf(Ajuste())
         private set
     var extras by mutableStateOf(emptyList<Extra>())
@@ -239,23 +241,29 @@ object Alcanza {
         )
     }
 
-    /** Lo llama la revisión de pagos: avisa una vez por cada fecha en que no completarías. */
+    /**
+     * De qué se avisó, para no repetirlo. Lo vencido y los otros gastos siempre caen en [hoy]: ahí cuenta de qué
+     * es y no la fecha, que cambia cada día.
+     */
+    internal fun claveAviso(e: Evento, hoy: LocalDate) = if (e.fecha <= hoy) "hoy|${e.nombre}" else e.fecha.toString()
+
+    /** Lo llama la revisión de pagos: avisa una vez por cada pago que no completarías. */
     suspend fun revisar(ctx: Context, hoy: LocalDate = LocalDate.now()) {
         val r = resultado(ctx, hoy) ?: return
         if (Instant.ofEpochMilli(ajuste.momento).atZone(ZoneId.systemDefault()).toLocalDate() < hoy.minusDays(SALDO_VIGENTE_DIAS)) return
         val falla = r.falla
         if (falla == null) {
-            prefs(ctx).edit().remove("avisado").apply()
+            prefs(ctx).edit().remove(AVISADO).apply()
             return
         }
-        val dia = falla.evento.fecha.toEpochDay()
-        if (prefs(ctx).getLong("avisado", -1) == dia) return
+        val clave = claveAviso(falla.evento, hoy)
+        if (prefs(ctx).getString(AVISADO, null) == clave) return
         Topes.notificar(
             ctx, ID_AVISO, "El ${corta(falla.evento.fecha)} no completarías",
             "Te faltarían ${dinero(-falla.queda, mostrar = true)} para ${falla.evento.nombre}. Revisa qué puedes mover antes de gastar más.",
             ABRIR, "alcanza" to "¿Me alcanza?",
         )
-        prefs(ctx).edit().putLong("avisado", dia).apply()
+        prefs(ctx).edit().putString(AVISADO, clave).apply()
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(ARCHIVO, Context.MODE_PRIVATE)

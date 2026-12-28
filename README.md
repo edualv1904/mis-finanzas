@@ -55,11 +55,12 @@ No está en la Play Store; se instala con ADB.
     alguien, un préstamo), con aviso cuando se atrasan. Si llega un depósito que parece su pago, sale en "Por
     confirmar": lo confirmas o tocas "No es esto".
   - *Le debes*: una libreta sin fecha fija (préstamos, clases que pagas después); también sugiere qué
-    transferencia tuya fue un abono.
+    transferencia tuya fue un abono, o si es uno que ya habías anotado.
 - **Splits** (estilo Splitwise): viajes y cuentas compartidas. Quién pagó qué, repartos iguales o por
-  cantidades, quién le paga a quién con el menor número de transferencias, gráfica "Cada quien", fotos del
+  cantidades, quién le paga a quién con pocas transferencias, gráfica "Cada quien", fotos del
   ticket (blanco y negro, ~100 KB) y resumen para mandar por WhatsApp. Un gasto de tu tarjeta compartido en
-  un split solo suma **tu parte** en lo gastado. Cada split se guarda en Drive en su carpeta
+  un split solo suma **tu parte** en lo gastado. Cuando alguien te paga, eliges su depósito y deja de contar
+  como ingreso. Cada split se guarda en Drive en su carpeta
   "Split - nombre" con sus tickets y un resumen en Markdown (al terminarlo y en el respaldo semanal).
 - Widget de Split: eliges el split al ponerlo; muestra cuánto debes o te deben y tiene "+ Gasto" para
   capturar sin abrir la app.
@@ -222,9 +223,6 @@ intereses o ajustes; si no, tu banco tiene un formato que el lector no entiende.
 
 Se puede repetir sin duplicar: cada movimiento lleva una llave única, y lo que la app ya capturó por
 notificación (misma tarjeta y monto, ±2 días) se salta.
-
-Nota: el lector de Mercado Pago asume que el estado es de 2026 (`anio = 2026` en `extraer_estados.py`);
-cámbialo si es de otro año.
 
 ## Cuidado con tus datos
 

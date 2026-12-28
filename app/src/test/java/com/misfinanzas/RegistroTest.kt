@@ -3,6 +3,8 @@ package com.misfinanzas
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.misfinanzas.data.Acuerdo
+import com.misfinanzas.data.Cobro
 import com.misfinanzas.data.FinanzasDb
 import com.misfinanzas.data.Grupo
 import com.misfinanzas.data.GrupoGasto
@@ -287,5 +289,118 @@ class RegistroTest {
         Registro.importarArchivo(ctx)
         assertEquals(750.07, gastado(), 0.001)
         assertEquals(1500.14, dao.gruposGastosUnico().monto, 0.001)
+    }
+
+    @Test
+    fun unaCompraAMesesNoSeCuentaDobleConElSegundoAviso() = runBlocking {
+        pago(Pago("TIENDA LUNA", 12_000.0, Tarjetas.NU), "nu", t0, "nu|a|1")
+        Registro.pasarAMeses(ctx, todas().single(), 12, YearMonth.of(2027, 1))
+        assertEquals(Registro.Resultado.FUSIONADO, pago(Pago("TIENDA LUNA", 12_000.0, Tarjetas.NU), "wallet", t0 + 3 * hora, "wallet|k"))
+        assertEquals(Tipos.MSI, dao.porClave("nu|a|1")!!.tipo)
+        assertEquals(12_000.0, gastado(), 0.001)
+    }
+
+    private suspend fun acuerdo(meses: Int?, desde: YearMonth, pagados: Int, activo: Boolean = true, monto: Double = 40.0): Acuerdo {
+        val id = dao.insertarAcuerdo(Acuerdo(persona = "Ana", concepto = "Plan", monto = monto, dia = 1, desde = desde.toString(), meses = meses, activo = activo))
+        dao.insertarCobros((0 until pagados).map { k -> Cobro(acuerdoId = id, mes = desde.plusMonths(k.toLong()).toString(), numero = k + 1, monto = monto, vence = t0, pagado = t0) })
+        return dao.acuerdosTodos().first { it.id == id }
+    }
+    private suspend fun elAcuerdo(id: Long) = dao.acuerdosTodos().first { it.id == id }
+
+    @Test
+    fun editarUnCobroTerminadoNoLoReabre() = runBlocking {
+        val a = acuerdo(null, YearMonth.now().minusMonths(6), 3, activo = false)
+        Cobros.editar(ctx, a.copy(monto = 45.0))
+        assertFalse(elAcuerdo(a.id).activo)
+        assertEquals(3, dao.cobrosDe(a.id).size)
+        // El que se cerró solo porque ya estaba pagado sí se reabre si le agregas meses.
+        val b = acuerdo(1, YearMonth.now().minusMonths(1), 1, activo = false)
+        Cobros.editar(ctx, b.copy(meses = 2))
+        assertTrue(elAcuerdo(b.id).activo)
+        assertEquals(1, dao.cobrosDe(b.id).count { it.pagado == null })
+    }
+
+    @Test
+    fun corregirElNombreNoPisaUnPagoParcial() = runBlocking {
+        val a = acuerdo(1, YearMonth.now(), 0, monto = 1_000.0)
+        Cobros.generar(ctx)
+        dao.cambiarMontoCobro(dao.cobrosDe(a.id).single().id, 600.0)
+        Cobros.editar(ctx, a.copy(concepto = "Cena"))
+        assertEquals(600.0, dao.cobrosDe(a.id).single().monto, 0.001)
+        Cobros.editar(ctx, elAcuerdo(a.id).copy(monto = 1_200.0))
+        assertEquals(1_200.0, dao.cobrosDe(a.id).single().monto, 0.001)
+    }
+
+    @Test
+    fun deshacerUnPagoSoloReabreSiSeCerroPagado() = runBlocking {
+        val a = acuerdo(null, YearMonth.now().minusMonths(6), 1, activo = false)
+        Cobros.marcar(ctx, dao.cobrosDe(a.id).single(), null, null)
+        assertFalse(elAcuerdo(a.id).activo)
+        assertEquals(1, dao.cobrosDe(a.id).count { it.pagado == null })
+        val b = acuerdo(1, YearMonth.now(), 1, activo = false)
+        Cobros.marcar(ctx, dao.cobrosDe(b.id).single(), null, null)
+        assertTrue(elAcuerdo(b.id).activo)
+        Cobros.marcar(ctx, dao.cobrosDe(b.id).single(), t0, null)
+        assertFalse(elAcuerdo(b.id).activo)
+    }
+
+    @Test
+    fun reactivarNoCobraLosMesesParados() = runBlocking {
+        val a = acuerdo(null, YearMonth.now().minusMonths(6), 2, activo = false)
+        Cobros.reactivar(ctx, a)
+        assertEquals(listOf(YearMonth.now().toString()), dao.cobrosDe(a.id).filter { it.pagado == null }.map { it.mes })
+        val b = acuerdo(4, YearMonth.now().minusMonths(3), 1, activo = false)
+        Cobros.reactivar(ctx, b)
+        assertEquals(3, dao.cobrosDe(b.id).count { it.pagado == null })
+    }
+
+    @Test
+    fun elPagoDeUnSplitNoEsIngreso() = runBlocking {
+        val g = split(compra(1_000.0), mapOf(Grupos.YO to 500.0, "Ana" to 500.0))
+        pago(Pago("Abono a cuenta *1234", 500.0, Tarjetas.BBVA_DEBITO, Tipos.INGRESO), "bbva", t0, "bbva|BBVA|Abono a tu cuenta *1234 de $500.00|1")
+        suspend fun dep() = dao.porClave("bbva|BBVA|Abono a tu cuenta *1234 de $500.00|1")!!
+        assertEquals(listOf(dep().id), Grupos.depositosDe(499.5, t0, dao.ingresosDesde(0)).map { it.id })
+        assertTrue(Grupos.depositosDe(499.5, t0, dao.ingresosDesde(0), setOf(dep().id)).isEmpty())
+        val p = GrupoGasto(grupoId = g, fecha = t0, concepto = "Pago", monto = 500.0, pago = "Ana", tipo = Grupos.PAGO, transaccionId = dep().id)
+        suspend fun guardado() = dao.grupoGastosTodos().single { it.tipo == Grupos.PAGO }
+        Grupos.guardarGasto(ctx, p, mapOf(Grupos.YO to 500.0))
+        assertEquals(Tipos.TRANSFERENCIA, dep().tipo)
+        assertTrue(dep().entro)
+        assertNull(dep().miParte)
+        // Corregir el depósito no cambia lo anotado en el split.
+        Registro.guardar(ctx, dep().copy(monto = 510.0), false)
+        assertEquals(500.0, guardado().monto, 0.001)
+        // Quitar la liga, o borrar el pago, lo regresa a ingreso.
+        Grupos.guardarGasto(ctx, guardado().copy(transaccionId = null), mapOf(Grupos.YO to 500.0))
+        assertEquals(Tipos.INGRESO, dep().tipo)
+        Grupos.guardarGasto(ctx, guardado().copy(transaccionId = dep().id), mapOf(Grupos.YO to 500.0))
+        Grupos.borrarGasto(ctx, guardado())
+        assertEquals(Tipos.INGRESO, dep().tipo)
+        assertEquals(500.0, gastado(), 0.001)
+    }
+
+    @Test
+    fun faltaElLugarSoloDeUnaCompraReciente() {
+        val t = Transaccion(monto = 80.0, comercio = "PIZZERIA LUNA", tarjeta = Tarjetas.BBVA_DEBITO, fecha = t0, categoria = "Comida", fuente = "bbva")
+        assertTrue(Ubicacion.faltaLugar(t, t0 + 60_000))
+        assertFalse("el segundo aviso llegó horas después", Ubicacion.faltaLugar(t, t0 + 3 * hora))
+        assertFalse(Ubicacion.faltaLugar(t.copy(lat = 1.0, lon = 1.0), t0))
+        assertFalse(Ubicacion.faltaLugar(t.copy(tipo = Tipos.TRANSFERENCIA), t0))
+    }
+
+    @Test
+    fun losMontosDeUnAvisoSeTapan() {
+        assertEquals("Compra por $ •••• en LUNA, $ ••••.", com.misfinanzas.ui.sinMontos("Compra por \$1,250.00 en LUNA, \$ 5.", true))
+        assertEquals("Compra por \$5", com.misfinanzas.ui.sinMontos("Compra por \$5", false))
+    }
+
+    @Test
+    fun elTopeSeRevisaAunqueBbvaAviseAntes() = runBlocking {
+        val ahora = System.currentTimeMillis()
+        val topes = ctx.getSharedPreferences("topes", Context.MODE_PRIVATE)
+        pago(Pago("Cargo a cuenta *1234", 1_500.0, Tarjetas.BBVA_DEBITO, Tipos.TRANSFERENCIA), "bbva", ahora, "bbva|c|1")
+        assertEquals(0, topes.getInt("nivel_domicilio", 0))
+        pago(Pago("RAPPI LUNA", 1_500.0, Tarjetas.BBVA_DEBITO), "wallet", ahora + 5_000, "wallet|k")
+        assertEquals(100, topes.getInt("nivel_domicilio", 0))
     }
 }

@@ -126,6 +126,10 @@ object Cobros {
     fun toca(c: Cobro, ahora: Long): Boolean =
         atrasado(c, ahora) && (c.ultimoAviso == null || ahora - c.ultimoAviso >= REPETIR_DIAS * DIA_MS)
 
+    /** Se archivó porque ya estaba todo pagado, no porque lo terminaras tú. */
+    fun cerradoSolo(a: Acuerdo, cobros: List<Cobro>): Boolean =
+        !a.activo && a.meses != null && cobros.size >= a.meses && cobros.all { it.pagado != null }
+
     // ---------- Base de datos ----------
 
     /** Crea los cobros que falten hasta este mes para cada acuerdo activo. Seguro de repetir. */
@@ -182,12 +186,44 @@ object Cobros {
     }
 
     private suspend fun cambiar(dao: com.misfinanzas.data.TransaccionDao, a: Acuerdo) {
+        val antes = dao.acuerdosTodos().firstOrNull { it.id == a.id } ?: return
+        val cobros = dao.cobrosDe(a.id)
         // Si se había cerrado solo (una vez, ya pagado) y ahora es cada mes o lleva más meses, vuelve a generar.
-        val reabrir = !a.activo && (a.meses == null || dao.cobrosDe(a.id).size < a.meses)
+        val reabrir = cerradoSolo(antes, cobros) && (a.meses == null || cobros.size < a.meses)
         dao.actualizarAcuerdo(if (reabrir) a.copy(activo = true) else a)
         a.meses?.let { dao.borrarCobrosDespuesDe(a.id, it) }
         for (c in dao.cobrosDe(a.id).filter { it.pagado == null }) {
-            dao.ajustarCobro(c.id, a.monto, vence(YearMonth.parse(c.mes), a.dia))
+            // Si el monto del acuerdo no cambió, se respeta lo que corregiste en ese mes (te pagó una parte).
+            dao.ajustarCobro(c.id, if (a.monto != antes.monto) a.monto else c.monto, vence(YearMonth.parse(c.mes), a.dia))
+        }
+    }
+
+    /** Marca un cobro ([pagado] null = deshacer). Deshacer reabre el acuerdo solo si se había cerrado por estar pagado. */
+    suspend fun marcar(ctx: Context, c: Cobro, pagado: Long?, abonoId: Long?) {
+        val db = FinanzasDb.get(ctx)
+        val dao = db.dao()
+        db.withTransaction {
+            val a = dao.acuerdosTodos().firstOrNull { it.id == c.acuerdoId }
+            val reabrir = pagado == null && a != null && cerradoSolo(a, dao.cobrosDe(a.id))
+            dao.marcarCobro(c.id, pagado, abonoId)
+            if (reabrir) dao.actualizarAcuerdo(a!!.copy(activo = true))
+        }
+        generar(ctx)
+    }
+
+    /**
+     * Vuelve a cobrar un acuerdo que habías terminado. Si es de cada mes, los meses que estuvo parado no se deben;
+     * si tiene un total de meses, lo que falta se sigue debiendo.
+     */
+    suspend fun reactivar(ctx: Context, a: Acuerdo) {
+        val db = FinanzasDb.get(ctx)
+        val dao = db.dao()
+        db.withTransaction {
+            val habia = dao.cobrosDe(a.id).map { it.id }.toSet()
+            dao.actualizarAcuerdo(a.copy(activo = true))
+            generar(ctx)
+            if (a.meses == null) dao.cobrosDe(a.id).filter { it.id !in habia && YearMonth.parse(it.mes) < YearMonth.now() }
+                .forEach { dao.marcarCobro(it.id, it.vence, PERDONADO) }
         }
     }
 

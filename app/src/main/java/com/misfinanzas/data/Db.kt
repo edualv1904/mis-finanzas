@@ -16,6 +16,7 @@ import androidx.room.Update
 import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.misfinanzas.BbvaParser
 import com.misfinanzas.Categorias
 import com.misfinanzas.Claves
 import com.misfinanzas.Tarjetas
@@ -64,6 +65,9 @@ data class Transaccion(
     val pesos get() = if (enPesos) monto else 0.0
     /** Lo que de verdad gastaste tú. */
     val mio get() = if (enPesos) miParte ?: monto else 0.0
+    /** El dinero llegó a la cuenta. Una transferencia no dice si entró o salió: lo dice el aviso del banco. */
+    val entro get() = tipo == Tipos.INGRESO ||
+        tipo == Tipos.TRANSFERENCIA && listOfNotNull(claveUnica, claveVinculada).any { BbvaParser.ABONO in it.lowercase() }
 }
 
 /** Recuerda la categoría que elegiste para cada comercio. */
@@ -585,7 +589,7 @@ interface TransaccionDao {
     @Query("DELETE FROM deuda_movs WHERE id = :id")
     suspend fun borrarDeudaMov(id: Long)
 
-    /** Transferencias que salieron: candidatas a ser un abono de lo que debes. */
+    /** Transferencias recientes; las que entraron se apartan con [Transaccion.entro]. */
     @Query("SELECT * FROM transacciones WHERE tipo = 'transferencia' AND fecha >= :desde ORDER BY fecha DESC")
     fun observarTransferenciasDesde(desde: Long): Flow<List<Transaccion>>
 

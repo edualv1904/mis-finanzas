@@ -51,10 +51,30 @@ class DeudasTest {
         assertEquals(listOf(1L), Deudas.posiblesAbonos(d, 1_000.0, t, emptySet()).map { it.id })
         assertTrue(Deudas.posiblesAbonos(d, 1_000.0, t, setOf(1L)).isEmpty())
         assertTrue(Deudas.posiblesAbonos(d, 0.0, t, emptySet()).isEmpty())
+        val entro = t[0].copy(tipo = Tipos.TRANSFERENCIA, claveUnica = "bbva|BBVA|Abono a tu cuenta *1234 de $500.00|1")
+        assertTrue(Deudas.posiblesAbonos(d, 1_000.0, listOf(entro), emptySet()).isEmpty())
     }
 
     @Test fun mencionaALaPersona() {
         assertTrue(Deudas.mencionaA("Raúl Díaz", deposito(1, 500.0, 0, "Transferencia a RAUL D LOPEZ")))
         assertFalse(Deudas.mencionaA("Ana", deposito(1, 500.0, 0, "Transferencia a MARIANA")))
+    }
+
+    /** Contestar el lunes 23 anota la sesión de la semana del 16, que es la de la pregunta. */
+    @Test fun laRespuestaEsDeLaSemanaDeLaPregunta() {
+        val semana = LocalDate.of(2026, 11, 16)
+        listOf(LocalDateTime.of(2026, 11, 21, 19, 0), LocalDateTime.of(2026, 11, 22, 9, 0), LocalDateTime.of(2026, 11, 23, 9, 0), LocalDateTime.of(2026, 11, 28, 10, 0))
+            .forEach { assertEquals("$it", semana, Deudas.semanaDePregunta(it)) }
+        assertEquals(LocalDate.of(2026, 11, 20), Deudas.diaDeSesion(Deudas.semanaDePregunta(LocalDateTime.of(2026, 11, 23, 9, 0)), viernes = true))
+    }
+
+    @Test fun elAbonoQueYaAnotaste() {
+        val dia = 86_400_000L
+        val d = Deuda(id = 1, persona = "Ana")
+        val t = deposito(9, 400.0, 10 * dia)
+        val a = DeudaMov(id = 5, deudaId = 1, fecha = 9 * dia, monto = 400.0, tipo = Deudas.ABONO)
+        assertEquals(5L, Deudas.yaAnotado(d, t, listOf(a))?.id)
+        listOf(a.copy(transaccionId = 3), a.copy(monto = 401.0), a.copy(fecha = 1 * dia), a.copy(tipo = Deudas.CARGO), a.copy(deudaId = 2))
+            .forEach { assertEquals(null, Deudas.yaAnotado(d, t, listOf(it))) }
     }
 }

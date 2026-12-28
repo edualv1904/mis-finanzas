@@ -19,6 +19,9 @@ object Montos {
     fun conCentavos(limpio: String): String =
         limpio.toBigDecimalOrNull()?.let { String.format(Locale.US, "%.2f", it) } ?: limpio
 
+    /** Para llenar un campo: siempre con punto, aunque el teléfono use coma (en español de España "150,00" se leería 15,000). */
+    fun paraCampo(x: Double): String = String.format(Locale.US, "%.2f", x)
+
     /** "2345.00" → "2345", para seguir escribiendo sin tener que borrar los centavos. */
     fun sinCentavosEnCero(limpio: String): String = limpio.removeSuffix(".00")
 

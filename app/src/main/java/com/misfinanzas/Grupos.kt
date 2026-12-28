@@ -7,6 +7,7 @@ import com.misfinanzas.data.Grupo
 import com.misfinanzas.data.GrupoGasto
 import com.misfinanzas.data.GrupoMiembro
 import com.misfinanzas.data.GrupoParte
+import com.misfinanzas.data.Transaccion
 import com.misfinanzas.data.TransaccionDao
 import kotlin.math.abs
 import kotlin.math.min
@@ -94,6 +95,11 @@ object Grupos {
         return nuevas.map { it / 100.0 }
     }
 
+    /** Depósitos que pueden ser ese pago: casi el mismo monto y a 30 días o menos. Primero el que más se parece. */
+    fun depositosDe(monto: Double, fecha: Long, ingresos: List<Transaccion>, fuera: Set<Long> = emptySet()): List<Transaccion> =
+        ingresos.filter { it.enPesos && it.tipo == Tipos.INGRESO && it.id !in fuera && Cobros.coincide(it.monto, monto) && abs(it.fecha - fecha) <= 30 * 86_400_000L }
+            .sortedWith(compareBy({ centavos(abs(it.monto - monto)) }, { abs(it.fecha - fecha) })).take(3)
+
     fun cuadra(monto: Double, partes: Collection<Double>) = abs(partes.sum() - monto) < 0.015
 
     // ---------- Base de datos ----------
@@ -136,14 +142,19 @@ object Grupos {
         val db = FinanzasDb.get(ctx)
         val dao = db.dao()
         val id = db.withTransaction {
+            val antes = if (g.id == 0L) null else dao.grupoGastoPorId(g.id)
             val id = if (g.id == 0L) dao.insertarGrupoGasto(g) else g.id.also {
                 dao.actualizarGrupoGasto(g)
                 dao.borrarPartes(it)
             }
             dao.insertarPartes(partes.filter { it.value > 0.0 }.map { (p, m) -> GrupoParte(gastoId = id, persona = p, monto = m) })
-            g.transaccionId?.let { fijarMiParte(dao, it, if (g.tipo == GASTO) centavos(partes[YO] ?: 0.0) else null) }
+            if (g.tipo == PAGO) {
+                antes?.transaccionId?.takeIf { it != g.transaccionId }?.let { soltarDeposito(dao, it) }
+                g.transaccionId?.let { ligarDeposito(dao, it) }
+            } else g.transaccionId?.let { fijarMiParte(dao, it, centavos(partes[YO] ?: 0.0)) }
             id
         }
+        if (g.tipo == PAGO) Registro.refrescarWidgets(ctx)
         if (fotos != null) Tickets.fijar(ctx, g.grupoId, id, fotos)
     }
 
@@ -156,7 +167,16 @@ object Grupos {
     private suspend fun quitarGasto(dao: TransaccionDao, g: GrupoGasto) {
         dao.borrarPartes(g.id)
         dao.borrarGrupoGasto(g.id)
-        g.transaccionId?.let { fijarMiParte(dao, it, null) }
+        g.transaccionId?.let { if (g.tipo == PAGO) soltarDeposito(dao, it) else fijarMiParte(dao, it, null) }
+    }
+
+    /** Te regresaron lo que pusiste por alguien: no es un ingreso tuyo. */
+    internal suspend fun ligarDeposito(dao: TransaccionDao, id: Long) {
+        dao.porId(id)?.takeIf { it.tipo == Tipos.INGRESO }?.let { dao.actualizar(it.copy(tipo = Tipos.TRANSFERENCIA)) }
+    }
+
+    private suspend fun soltarDeposito(dao: TransaccionDao, id: Long) {
+        dao.porId(id)?.takeIf { it.tipo == Tipos.TRANSFERENCIA }?.let { dao.actualizar(it.copy(tipo = Tipos.INGRESO)) }
     }
 
     /** Tu parte del movimiento y, si es una compra a meses, la de cada mensualidad. */
@@ -167,7 +187,7 @@ object Grupos {
 
     /** El movimiento ligado cambió de monto: el gasto del split toma el nuevo. Devuelve tu parte, o null si no está en un split. */
     internal suspend fun seguirMovimiento(dao: TransaccionDao, id: Long, monto: Double): Double? {
-        val g = dao.gastoDeMovimiento(id) ?: return null
+        val g = dao.gastoDeMovimiento(id)?.takeIf { it.tipo == GASTO } ?: return null
         val partes = dao.partesDe(g.id)
         val nuevas = partes.zip(reescalar(partes.map { it.monto }, monto)) { p, m -> p.copy(id = 0, monto = m) }
         dao.actualizarGrupoGasto(g.copy(monto = monto))

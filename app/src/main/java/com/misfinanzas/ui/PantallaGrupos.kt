@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import com.misfinanzas.Montos
 import com.misfinanzas.Tickets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -131,6 +132,10 @@ fun PantallaGrupos(
     onBorrar: (Grupo) -> Unit,
     onGuardarGasto: (GrupoGasto, Map<String, Double>, List<File>?) -> Unit,
     onBorrarGasto: (GrupoGasto) -> Unit,
+    /** Depósitos recientes: uno puede ser el pago de alguien del split. */
+    ingresos: List<Transaccion>,
+    /** Los que ya son el pago de un cobro de "Me deben". */
+    yaSonCobro: Set<Long>,
     /** Pestañas de Personas, bajo el título mientras no hay nada abierto. */
     pestanas: @Composable () -> Unit,
     /** Cambia cada vez que se guardan o borran fotos de tickets. */
@@ -266,7 +271,7 @@ fun PantallaGrupos(
                                     style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                                 Detalle(
-                                    textoDia(diaDe(x.fecha)) + if (pago) "" else (if (x.pago == YO) " · pagaste tú" else " · pagó ${x.pago}") +
+                                    textoDia(diaDe(x.fecha)) + if (pago) (if (x.transaccionId != null) " · con su depósito" else "") else (if (x.pago == YO) " · pagaste tú" else " · pagó ${x.pago}") +
                                         (if (x.transaccionId != null) " con tarjeta" else "") +
                                         (conFoto[x.id]?.let { n -> " · $n ${if (n == 1) "foto" else "fotos"}" } ?: ""),
                                 )
@@ -299,6 +304,7 @@ fun PantallaGrupos(
         )
     }
 
+    val libres = ingresos.filter { it.id !in yaSonCobro && datos.deTransaccion(it.id) == null }
     val g = grupo
     if (g != null && gastoNuevo) DialogoGastoGrupo(
         grupos = listOf(g), datos = datos, inicial = null, transaccion = null,
@@ -308,7 +314,7 @@ fun PantallaGrupos(
     gastoAbierto?.let { x ->
         if (x.tipo == Grupos.PAGO) {
             val a = datos.partesDe[x.id].orEmpty().firstOrNull()?.persona ?: ""
-            DialogoPago(Grupos.Transferencia(x.pago, a, x.monto), x, onGuardar = { onGuardarGasto(it, mapOf(a to it.monto), null); gastoAbierto = null },
+            DialogoPago(Grupos.Transferencia(x.pago, a, x.monto), x, libres, onGuardar = { onGuardarGasto(it, mapOf(a to it.monto), null); gastoAbierto = null },
                 onBorrar = { onBorrarGasto(x); gastoAbierto = null }, onCerrar = { gastoAbierto = null })
         } else DialogoGastoGrupo(
             grupos = datos.grupos.filter { it.id == x.grupoId }, datos = datos, inicial = x, transaccion = null,
@@ -319,7 +325,7 @@ fun PantallaGrupos(
     }
     if (g != null) personaViendo?.let { p -> DialogoPersonaSplit(p, g, datos) { personaViendo = null } }
     if (g != null) pagando?.let { t ->
-        DialogoPago(t, null, onGuardar = { x ->
+        DialogoPago(t, null, libres, onGuardar = { x ->
             onGuardarGasto(x.copy(grupoId = g.id), mapOf(t.a to x.monto), null); pagando = null
         }, onCerrar = { pagando = null })
     }
@@ -416,14 +422,14 @@ fun DialogoGastoGrupo(
     val gente = listOf(YO) + datos.miembrosDe[grupoId].orEmpty()
     val partesIniciales = inicial?.let { x -> datos.partesDe[x.id].orEmpty().associate { it.persona to it.monto } }
     var concepto by remember { mutableStateOf(inicial?.concepto ?: transaccion?.comercio ?: "") }
-    var monto by remember { mutableStateOf((inicial?.monto ?: transaccion?.monto)?.let { "%.2f".format(it) } ?: "") }
+    var monto by remember { mutableStateOf((inicial?.monto ?: transaccion?.monto)?.let { Montos.paraCampo(it) } ?: "") }
     var pago by remember { mutableStateOf(inicial?.pago ?: YO) }
     val entre = remember(grupoId) { mutableStateListOf<String>().apply { addAll(partesIniciales?.keys?.filter { it in gente }?.takeIf { it.isNotEmpty() } ?: gente) } }
     // Si las partes guardadas no son iguales entre sí, se abre en "por cantidades".
     val eranIguales = partesIniciales.isNullOrEmpty() || partesIniciales.values.let { v -> v.max() - v.min() < 0.015 }
     var porCantidades by remember { mutableStateOf(!eranIguales) }
     val cantidades = remember(grupoId) {
-        mutableStateMapOf<String, String>().apply { partesIniciales?.forEach { (p, m) -> put(p, "%.2f".format(m)) } }
+        mutableStateMapOf<String, String>().apply { partesIniciales?.forEach { (p, m) -> put(p, Montos.paraCampo(m)) } }
     }
     val total = leer(monto)?.takeIf { it > 0 }
     val partes: Map<String, Double>? = when {
@@ -454,7 +460,7 @@ fun DialogoGastoGrupo(
         if (grupos.size > 1) Campo("Split") { Fichas { grupos.forEach { g -> Ficha(g.nombre, grupoId == g.id, { grupoId = g.id }, conPalomita = true) } } }
         else Detalle("En ${grupos.first().nombre}")
         Campo("Cuánto", ayuda = if (desdeTarjeta) "Lo pagaste con tu tarjeta" else null) {
-            CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth(), habilitado = !desdeTarjeta, grande = true)
+            CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth(), habilitado = !desdeTarjeta, grande = true, ocultar = false)
         }
         Campo("Qué fue") {
             OutlinedTextField(concepto, { concepto = it }, Modifier.fillMaxWidth(), placeholder = { Text("Gasolina, cena, hospedaje…") }, singleLine = true)
@@ -464,7 +470,7 @@ fun DialogoGastoGrupo(
             Segmentos(listOf(false to "Igual", true to "Cantidades"), porCantidades, { nuevo ->
                 // Al pasar a cantidades, arranca con el reparto igual para solo ajustar.
                 if (nuevo && !porCantidades && total != null && entre.isNotEmpty())
-                    entre.zip(Grupos.repartirIgual(total, entre.size)).forEach { (p, m) -> cantidades[p] = "%.2f".format(m) }
+                    entre.zip(Grupos.repartirIgual(total, entre.size)).forEach { (p, m) -> cantidades[p] = Montos.paraCampo(m) }
                 porCantidades = nuevo
             })
             if (porCantidades && total != null && partes == null && entre.isNotEmpty()) {
@@ -487,7 +493,7 @@ fun DialogoGastoGrupo(
                         Checkbox(dentro, null)
                         Text(quien(p), Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
                         if (dentro) {
-                            if (porCantidades) CampoMonto(cantidades[p] ?: "", { cantidades[p] = it }, Modifier.width(148.dp).padding(vertical = 4.dp))
+                            if (porCantidades) CampoMonto(cantidades[p] ?: "", { cantidades[p] = it }, Modifier.width(148.dp).padding(vertical = 4.dp), ocultar = false)
                             else partes?.get(p)?.let { Text(dineroSplit(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
@@ -719,12 +725,24 @@ private fun DialogoPersonaSplit(persona: String, g: Grupo, datos: DatosGrupos, o
 private fun DialogoPago(
     t: Grupos.Transferencia,
     inicial: GrupoGasto?,
+    ingresos: List<Transaccion>,
     onGuardar: (GrupoGasto) -> Unit,
     onCerrar: () -> Unit,
     onBorrar: (() -> Unit)? = null,
 ) {
-    var monto by remember { mutableStateOf("%.2f".format(t.monto)) }
+    var monto by remember { mutableStateOf(Montos.paraCampo(t.monto)) }
     val n = leer(monto)?.takeIf { it > 0 }
+    val fecha = inicial?.fecha ?: remember { System.currentTimeMillis() }
+    val candidatos = if (t.a == YO && n != null) Grupos.depositosDe(n, fecha, ingresos) else emptyList()
+    val ligado = inicial?.transaccionId
+    // null = no lo has tocado: en un pago nuevo se propone el único que coincide.
+    var tocado by remember { mutableStateOf(false) }
+    var elegido by remember { mutableStateOf(ligado) }
+    val deposito = when {
+        tocado -> elegido?.takeIf { id -> id == ligado || candidatos.any { it.id == id } }
+        inicial != null -> ligado
+        else -> candidatos.singleOrNull()?.id
+    }
     AlertDialog(
         onDismissRequest = onCerrar,
         title = {
@@ -738,9 +756,24 @@ private fun DialogoPago(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth(), etiqueta = "Cuánto")
+                CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth(), etiqueta = "Cuánto", ocultar = false)
+                if (candidatos.isNotEmpty() || ligado != null) Column {
+                    Text("¿Es este depósito?", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val opciones = (if (ligado != null) listOf(ligado to "El que ya elegiste") else emptyList()) +
+                        candidatos.map { it.id to "${dineroSplit(it.monto)} · ${corta(it.fecha)}" } + (null to "Ninguno")
+                    opciones.forEach { (id, texto) ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { tocado = true; elegido = id }.heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            androidx.compose.material3.RadioButton(deposito == id, null)
+                            Text(texto, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
                 Text(
-                    "Solo queda anotado en el split: la transferencia en sí ya aparece en tus movimientos si llegó al banco.",
+                    if (deposito != null) "Ese depósito deja de contar como ingreso: es dinero tuyo que te regresaron."
+                    else "Solo queda anotado en el split: la transferencia en sí ya aparece en tus movimientos si llegó al banco.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (onBorrar != null) BotonTexto("Borrar este pago", onBorrar, peligro = true)
@@ -748,8 +781,8 @@ private fun DialogoPago(
         },
         confirmButton = {
             BotonTexto("Guardar", habilitado = n != null, onClick = {
-                val base = inicial ?: GrupoGasto(grupoId = 0, fecha = System.currentTimeMillis(), concepto = "Pago", monto = 0.0, pago = t.de, tipo = Grupos.PAGO)
-                onGuardar(base.copy(monto = n!!))
+                val base = inicial ?: GrupoGasto(grupoId = 0, fecha = fecha, concepto = "Pago", monto = 0.0, pago = t.de, tipo = Grupos.PAGO)
+                onGuardar(base.copy(monto = n!!, transaccionId = deposito))
             })
         },
         dismissButton = { BotonTexto("Cancelar", onCerrar) },

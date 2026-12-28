@@ -174,11 +174,10 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     fun editarAcuerdo(a: com.misfinanzas.data.Acuerdo) = viewModelScope.launch { Cobros.editar(getApplication(), a) }
 
     fun marcarCobro(c: com.misfinanzas.data.Cobro, pagado: Long?, abonoId: Long?) = viewModelScope.launch {
-        dao.marcarCobro(c.id, pagado, abonoId)
-        // Deshacer en un acuerdo que ya se había cerrado solo (todo pagado): vuelve a estar activo.
-        if (pagado == null) acuerdos.value.firstOrNull { it.id == c.acuerdoId && !it.activo }?.let { dao.actualizarAcuerdo(it.copy(activo = true)) }
-        Cobros.generar(getApplication())
+        Cobros.marcar(getApplication(), c, pagado, abonoId)
     }
+
+    fun reactivarAcuerdo(a: com.misfinanzas.data.Acuerdo) = viewModelScope.launch { Cobros.reactivar(getApplication(), a) }
 
     fun cambiarMontoCobro(c: com.misfinanzas.data.Cobro, monto: Double) = viewModelScope.launch { dao.cambiarMontoCobro(c.id, monto) }
 

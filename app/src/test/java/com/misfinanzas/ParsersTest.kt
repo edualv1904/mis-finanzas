@@ -282,4 +282,36 @@ class ParsersTest {
         )
         esperadas.forEach { (comercio, cat) -> assertEquals(comercio, cat, Categorias.adivinar(comercio)) }
     }
+
+    @Test
+    fun codigosQueParecenMovimientos() {
+        listOf(
+            "Tu clave para autorizar la transferencia es 123456", "Usa la clave 482913 para confirmar tu transferencia SPEI de \$2,000.00",
+            "Tu contraseña de un solo uso para tu compra por \$350.00 es 903211", "Ingresa 556677 para autorizar tu retiro sin tarjeta",
+            "Tu PIN de retiro es 4821", "123456 es tu clave para autorizar el cargo", "Tu código de autorización es 123456 para tu compra por \$500.00",
+        ).forEach { assertEquals(it, Ruido.Destino.DESCARTAR, Ruido.destino("Banco", it)) }
+        listOf(
+            "Cargo por \$1,500.00 en LUNA. Código de autorización 123456", "Retiro de \$500.00 en cajero. Código de autorización: 123456",
+            "Transferencia SPEI de \$1500 con clave de rastreo 12345678", "Retiro de \$500.00 con tu tarjeta 1234 y NIP",
+            "Depósito SPEI por \$300.00. Clave de rastreo: 87654321",
+        ).forEach { assertEquals(it, Ruido.Destino.REVISAR, Ruido.destino("Banco", it)) }
+    }
+
+    @Test
+    fun palabrasQueCaianEnOtraCategoria() {
+        mapOf(
+            "SAMSUNG STORE" to "Otros", "T-MOBILE" to "Otros", "EL AGUACATE" to "Otros", "OXXO SAN PABLO" to "Súper", "OFFICE MAX" to "Otros", "TALLER ZARAGOZA" to "Otros",
+            "SAMS CLUB" to "Súper", "MOBIL 123" to "Gasolina", "AGUA Y DRENAJE" to "Servicios", "FARMACIA SAN PABLO" to "Salud", "ZARA CENTRO" to "Compras", "HBO MAX" to "Entretenimiento",
+            "COMISION FEDERAL DE ELECTRICIDAD" to "Servicios",
+        ).forEach { (c, esperada) -> assertEquals(c, esperada, Categorias.adivinar(c)) }
+    }
+
+    @Test
+    fun elCampoDeMontoNoDependeDelIdioma() {
+        val antes = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale("es", "ES"))
+            assertEquals("150.00", Montos.paraCampo(150.0))
+        } finally { java.util.Locale.setDefault(antes) }
+    }
 }

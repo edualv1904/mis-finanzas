@@ -63,7 +63,7 @@ fun PantallaMas(
             }
             Bloque("Control de tu dinero") {
                 FilaAccion(
-                    "Presupuesto", Presupuesto.plan?.let { p -> "${dinero(p.total, mostrar = true)} · ${textoPeriodo(Presupuesto.periodo(p, java.time.LocalDate.now()))}" } ?: "Cuánto gastar con tus tarjetas",
+                    "Presupuesto", Presupuesto.plan?.let { p -> "${dinero(p.total)} · ${textoPeriodo(Presupuesto.periodo(p, java.time.LocalDate.now()))}" } ?: "Cuánto gastar con tus tarjetas",
                     R.drawable.ic_payments, onClick = onPresupuesto,
                 )
                 Raya()
@@ -75,7 +75,7 @@ fun PantallaMas(
                     val tope = Ajustes.tope(t)
                     if (i > 0) Raya()
                     FilaAccion(
-                        "Tope de ${t.frase}", if (tope > 0) "${dinero(tope, mostrar = true)} al mes" else "Sin alerta",
+                        "Tope de ${t.frase}", if (tope > 0) "${dinero(tope)} al mes" else "Sin alerta",
                         if (t == Topes.APPS) R.drawable.ic_sports_esports else R.drawable.ic_restaurant, onClick = { onTope(t) },
                     )
                 }

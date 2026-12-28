@@ -17,6 +17,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import com.misfinanzas.Montos
 import com.misfinanzas.Categorias
 import com.misfinanzas.Tipos
 import com.misfinanzas.data.Transaccion
@@ -76,7 +77,7 @@ fun DialogoTransaccion(
 ) {
     val esNueva = inicial.id == 0L
     var modo by remember { mutableStateOf(Modo.EDITAR) }
-    var monto by remember { mutableStateOf(if (inicial.monto <= 0 || !inicial.enPesos) "" else "%.2f".format(inicial.monto)) }
+    var monto by remember { mutableStateOf(if (inicial.monto <= 0 || !inicial.enPesos) "" else Montos.paraCampo(inicial.monto)) }
     var comercio by remember { mutableStateOf(inicial.comercio) }
     var tarjeta by remember { mutableStateOf(inicial.tarjeta) }
     var categoria by remember { mutableStateOf(inicial.categoria) }

@@ -100,9 +100,32 @@ object Ruido {
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * Un código que te mandan para autorizar algo, aunque diga "transferencia" o "retiro". Más estricto que
+     * [codigoAmplio]: una tarjeta que termina en 1234 no es un código.
+     */
+    private val codigoDeAutorizar = listOf(
+        """\b(?:clave(?! interbancaria)|contraseña|pin)\b(?:\s+\p{L}+){0,3}:?\s+\d{4,8}\b""",
+        """\b(?:clave(?! interbancaria)|contraseña|pin)\b.{0,90}\b(?:es|son):?\s+\d{4,8}\b""",
+        """\b\d{4,8}\s+es\s+(?:tu|el|la)\s+(?:\p{L}+\s+)?(?:c[oó]digo|clave|token|nip|pin|otp|contraseña)(?!\p{L})""",
+        """\b(?:usa|ingresa|escribe|teclea|captura)\s+(?:(?:el|la|tu|este|esta)\s+)?(?:(?:c[oó]digo|clave|token|nip|pin)\s+)?\d{4,8}\b""",
+    ).map { Regex(it, setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)) }
+
+    /** "Cargo por $500.00": lo que viene después ya no es un código para autorizarlo, es su folio. */
+    private val cobrado = Regex("""\b(?:cargo|retiro|compra|pago|dep[oó]sito)\s+(?:por|de)\s+\$""", RegexOption.IGNORE_CASE)
+    private val rastreo = Regex("""\bclave de rastreo\b\W*\w*""", RegexOption.IGNORE_CASE)
+    private val folio = Regex("""\bc[oó]digo de (?:autorizaci[oó]n|referencia)[:\s#]*\d+""", RegexOption.IGNORE_CASE)
+
+    private fun sinFolios(todo: String): String {
+        val t = rastreo.replace(todo, " ")
+        val fin = cobrado.find(t)?.range?.last ?: return t
+        return t.substring(0, fin) + folio.replace(t.substring(fin), " ")
+    }
+
     fun destino(titulo: String, texto: String): Destino {
-        val todo = "$titulo\n$texto"
+        val todo = sinFolios("$titulo\n$texto")
         return when {
+            codigoDeAutorizar.any { it.containsMatchIn(todo) } && !yaPaso.containsMatchIn(todo) -> Destino.DESCARTAR
             codigo.containsMatchIn(todo) && !yaPaso.containsMatchIn(todo) -> Destino.DESCARTAR
             confirmaciones.any { it.containsMatchIn(todo) } -> Destino.IGNORAR
             movimiento.containsMatchIn(todo) -> Destino.REVISAR
@@ -204,6 +227,8 @@ object WalletParser : FuenteNotificacion {
 object BbvaParser : FuenteNotificacion {
     override val id = "bbva"
 
+    /** Así dice el aviso de un depósito, lo marques luego como lo marques. */
+    const val ABONO = "abono a tu cuenta"
     /** Nombre provisional de un cargo que no dice en qué fue. */
     const val CARGO = "Cargo a cuenta"
     override fun esDeEsta(paquete: String) = "bancomer" in paquete || "bbva" in paquete
@@ -410,5 +435,6 @@ object Gemelas {
 
     /** Si alguna de las dos dice que fue compra, es gasto (p. ej. cargo BBVA + tap en Wallet). */
     fun mejorTipo(existente: String, nuevo: String) =
-        if (existente == Tipos.GASTO || nuevo == Tipos.GASTO) Tipos.GASTO else existente
+        if (existente == Tipos.MSI) existente // ya suma por sus mensualidades
+        else if (existente == Tipos.GASTO || nuevo == Tipos.GASTO) Tipos.GASTO else existente
 }
