@@ -1,6 +1,6 @@
 # Política de privacidad de Mis Finanzas
 
-Última actualización: 21 de noviembre de 2026
+Última actualización: 27 de diciembre de 2026
 
 Mis Finanzas es una app Android de uso personal para llevar el registro de tus gastos. No tiene servidor
 propio, no tiene anuncios y no vende ni comparte datos con nadie.
@@ -22,6 +22,20 @@ archivos que ella misma crea, no el resto de tu Drive. Los respaldos son privado
 tiene acceso. Puedes quitar el permiso cuando quieras en https://myaccount.google.com/permissions y borrar
 la carpeta de tu Drive.
 
+## Bitácora
+
+La app lleva una bitácora de lo que hace sola y de lo que le falla (por ejemplo "Registré un aviso de nu"). No
+incluye montos, comercios, nombres ni el texto de tus notificaciones. Si conectaste Drive, cada 300 anotaciones
+sube una copia a la carpeta "Bitácora Mis Finanzas" de tu Drive y a los 2 meses la manda a la papelera.
+
+## Leer tus estados y recibos de Drive (opcional y aparte)
+
+En Más → Estados y recibos puedes activar "Revisar mi Drive". Pide otro permiso, `drive.readonly`, que técnicamente
+permite leer todo tu Drive; la app solo busca en las carpetas de tus bancos y en la de nómina. De los estados de
+cuenta solo revisa si existen, sin bajarlos. De los recibos de nómina (XML) guarda en el teléfono fechas, montos y el folio
+fiscal, nunca RFC, CURP ni número de seguro social. Es de solo lectura: no puede cambiar ni borrar nada con él.
+Al apagarlo deja de leer; el permiso se quita en https://myaccount.google.com/permissions.
+
 ## Copia de seguridad de Android
 
 Si tu teléfono tiene activada la copia de seguridad de Google, Android puede incluir los datos de esta app en
@@ -37,7 +51,7 @@ Copia de seguridad); la app no recibe ni ve esa copia.
 ## Borrar tus datos
 
 Desinstalar la app borra todo lo que guarda en el teléfono. Los respaldos en tu Drive se borran
-eliminando la carpeta "Respaldos Mis Finanzas".
+eliminando las carpetas "Respaldos Mis Finanzas" y "Bitácora Mis Finanzas".
 
 ## Contacto
 

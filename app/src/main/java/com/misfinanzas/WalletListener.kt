@@ -19,12 +19,14 @@ class WalletListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         Escucha.latido(applicationContext)
+        Bitacora.anotar(applicationContext, Bitacora.Area.LECTOR, "Conectado: escuchando notificaciones")
         // Recoge pagos cuya notificación siga visible pero que llegaron mientras no escuchábamos.
         activeNotifications?.forEach(::procesar)
     }
 
     override fun onListenerDisconnected() {
         Log.w(TAG, "Android desconectó el lector: pidiendo que lo vuelva a conectar")
+        Bitacora.anotar(applicationContext, Bitacora.Area.LECTOR, "Android lo desconectó; pedí que lo conecte")
         requestRebind(ComponentName(this, WalletListener::class.java))
     }
 
@@ -54,6 +56,7 @@ class WalletListener : NotificationListenerService() {
                     val dao = FinanzasDb.get(applicationContext).dao()
                     dao.guardarCruda(NotificacionCruda(paquete = sbn.packageName, titulo = titulo, texto = texto, fecha = fecha, etiqueta = etiqueta))
                     dao.recortarCrudas()
+                    if (etiqueta == null) Bitacora.anotar(applicationContext, Bitacora.Area.MOVIMIENTOS, "No supe leer un aviso de ${fuente?.id ?: sbn.packageName}: quedó por revisar")
                     if (esEstado) AvisoEstado.alRecibir(applicationContext, fuente!!.id, titulo, texto, fecha)
                 }
             }
@@ -65,6 +68,7 @@ class WalletListener : NotificationListenerService() {
             val resultado = Registro.registrarPago(applicationContext, pago, fuente.id, fecha, clave)
             Log.i(TAG, "$resultado: $pago")
             if (resultado == Registro.Resultado.NUEVO) {
+                Bitacora.anotar(applicationContext, Bitacora.Area.MOVIMIENTOS, "Registré un aviso de ${fuente.id}")
                 Ubicacion.anotar(applicationContext, clave, fecha)
                 // Una transferencia que te llega puede ser el pago de alguien que te debe.
                 if (pago.tipo == Tipos.INGRESO) Cobros.alRecibirAbono(applicationContext, pago.monto)

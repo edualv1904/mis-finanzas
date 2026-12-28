@@ -30,7 +30,7 @@ No está en la Play Store; se instala con ADB.
 - Widget con lo gastado esta semana y hoy, y captura rápida de gastos a mano.
 - Respaldo semanal a tu Google Drive: cada sábado, solo en el WiFi de casa, sube una copia de la base a la
   carpeta "Respaldos Mis Finanzas", con tus ajustes incluidos. Conserva los últimos 8 y uno por mes (hasta 12). Si
-  pasan 14 días sin respaldo, avisa. La app solo ve los archivos que ella crea.
+  pasan 14 días sin respaldo, avisa. Con ese permiso la app solo ve los archivos que ella crea.
 - Restaurar un respaldo desde la app (Más → Respaldo en Drive): te enseña qué trae antes de aplicarlo y guarda
   primero una copia de lo que tienes.
 - Aviso cuando sale tu estado de cuenta: con la notificación del banco (Nu, Mercado Pago) o, si el banco no
@@ -39,6 +39,15 @@ No está en la Play Store; se instala con ADB.
   si ese pago ya estaba registrado.
 - Lo que pagas en otra moneda no se suma hasta saber cuánto fue en pesos.
 - Las notificaciones que marcas "Ignorar" se borran solas a los 30 días.
+- **Presupuesto** entre dos fechas (o cada mes) con límites por grupo: cuánto te queda por día y aviso al 80 % y al
+  pasarte.
+- **¿Me alcanza?**: escribes cuánto tienes en la cuenta y la app le suma tus quincenas y le resta tarjetas,
+  presupuesto y metas, para decirte tu punto más bajo y si completas. También prueba una compra antes de hacerla.
+- **Metas**: juntar para algo o terminar de pagar una deuda, apartando algo cada quincena.
+- **Estados y recibos**: lista de lo que falta subir a Drive cada mes. Si activas "Revisar mi Drive" (permiso de
+  solo lectura, aparte), marca sola los estados que encuentra y compara tus recibos de nómina (XML del SAT, México) con el depósito.
+- **Bitácora**: lo que la app hace sola y lo que le falla, sin montos ni comercios.
+- **Conoce la app**: ejemplos que se tocan, con datos inventados.
 - **Personas**: lo que te deben y lo que debes, por persona, y en su perfil todo lo que tienes con ella
   (también los splits). Al dar de alta a alguien eliges de la gente que ya tienes (sugiere nombres parecidos
   para no repetirla).
@@ -71,6 +80,12 @@ app/src/main/java/com/misfinanzas/
   AvisoEstado.kt      Aviso de "ya salió tu estado de cuenta"
   Borrador.kt         Llena el formulario de un aviso por revisar
   Topes.kt            Topes de gasto mensuales
+  Presupuesto.kt      Presupuesto entre dos fechas, por grupos
+  Alcanza.kt          "¿Me alcanza?": saldo y lo que viene
+  Metas.kt            Ahorro o deuda por quincena
+  Documentos.kt       Lista de estados y recibos por subir
+  Recibos.kt          Lee los recibos de nómina y busca los estados en Drive
+  Bitacora.kt         Bitácora y su copia en Drive
   Escucha.kt          Vigila y reconecta el lector de notificaciones
   Montos.kt           Comas y centavos al escribir dinero
   Meses.kt            Compras a meses: reparto de mensualidades
@@ -137,6 +152,10 @@ En el mismo proyecto de Google Cloud:
 3. **Clientes → Crear cliente → Android** con el paquete `com.misfinanzas` y el SHA-1 de tu llave de firma.
 4. En la app: Más → **Respaldo en Drive** → *Usar el WiFi actual* (estando en casa) → *Conectar Drive*.
 
+Para "Revisar mi Drive": crea en tu Drive una carpeta `Nomina` (los XML) y una por banco (`Rappi`, `Nu`, `Bbva`,
+`Banamex`, `Mercadopago`, `Bbva Debito`); pueden ir dentro de una carpeta por año. El día de corte de tu cuenta de
+débito se cambia en `CORTE_DEBITO` de `Documentos.kt`.
+
 No hace falta copiar ningún ID a la app: Google la reconoce por el paquete y la huella.
 
 ## Adaptarla a ti
@@ -178,6 +197,9 @@ adb exec-in run-as com.misfinanzas sh -c 'cat > files/importar.tmp' < importar.j
 adb shell run-as com.misfinanzas mv files/importar.tmp files/importar.json
 adb shell am start -n com.misfinanzas/.MainActivity     # logcat: "Registro: Importados N movimientos"
 ```
+
+Los estados de una cuenta de débito BBVA se leen y cuadran aparte (no se cargan a la app): ponlos en
+`estados/bbva-debito/` y corre `python -I herramientas/leer_debito.py estados/`.
 
 Para revisar un estado antes de cargarlo (cuadre, intereses y comisiones, duplicados, cargos que la app no
 tenía, mensualidades, comercios nuevos):

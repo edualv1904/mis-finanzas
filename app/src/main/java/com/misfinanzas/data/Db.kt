@@ -593,6 +593,9 @@ interface TransaccionDao {
     @Query("SELECT * FROM transacciones WHERE tipo = 'ingreso' AND fecha >= :desde ORDER BY fecha DESC")
     fun observarIngresosDesde(desde: Long): Flow<List<Transaccion>>
 
+    @Query("SELECT * FROM transacciones WHERE tipo = 'ingreso' AND fecha >= :desde ORDER BY fecha DESC")
+    suspend fun ingresosDesde(desde: Long): List<Transaccion>
+
     @Query("SELECT * FROM tarjetas ORDER BY nombre")
     fun observarTarjetasConfig(): Flow<List<TarjetaConfig>>
 

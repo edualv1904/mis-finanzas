@@ -34,6 +34,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Ajustes.cargar(applicationContext)
         Respaldo.cargar(applicationContext)
+        Bitacora.cargar(applicationContext)
+        Presupuesto.cargar(applicationContext)
+        Documentos.cargar(applicationContext)
+        Recibos.cargar(applicationContext)
+        Alcanza.cargar(applicationContext)
+        Metas.cargar(applicationContext)
         barrasDelSistema()
         // Girar la pantalla recrea la actividad: no debe volver a pedir la huella.
         bloqueada = debeBloquear() && !desbloqueada

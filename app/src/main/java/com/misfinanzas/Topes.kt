@@ -111,7 +111,7 @@ object Topes {
             if (tope <= 0) continue
             val avisado = if (prefs.getString("mes_${t.id}", null) == mes.toString()) prefs.getInt("nivel_${t.id}", 0) else 0
             val aviso = aviso(t, total(t, gastos), tope, avisado, nueva.comercio, nueva.mio) ?: continue
-            notificar(ctx, t, aviso)
+            notificar(ctx, 7_000 + todos.indexOf(t), aviso.titulo, aviso.texto)
             prefs.edit().putString("mes_${t.id}", mes.toString()).putInt("nivel_${t.id}", maxOf(avisado, aviso.nivel)).apply()
         }
     }
@@ -132,20 +132,22 @@ object Topes {
         Log.i("Topes", "Pasados ${ids.size} gastos a ${Categorias.APPS}")
     }
 
-    private fun notificar(ctx: Context, t: Tope, aviso: Aviso) {
+    /** También lo usan [Presupuesto], [Documentos] y [Alcanza]. [abrirEn]: pantalla que se abre al tocarlo (null = Inicio). */
+    internal fun notificar(ctx: Context, id: Int, titulo: String, texto: String, abrirEn: String? = null, canal: Pair<String, String> = CANAL to "Topes de gasto") {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CANAL, "Topes de gasto", NotificationManager.IMPORTANCE_HIGH)
+            NotificationChannel(canal.first, canal.second, if (canal.first == CANAL) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT)
         )
-        val id = 7_000 + todos.indexOf(t)
-        val abrir = PendingIntent.getActivity(ctx, id, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(ctx, CANAL)
+        val intent = Intent(ctx, MainActivity::class.java)
+        if (abrirEn != null) intent.putExtra(Cobros.EXTRA_ABRIR, abrirEn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val abrir = PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(ctx, canal.first)
             .setSmallIcon(R.drawable.ic_notificacion)
-            .setContentTitle(aviso.titulo)
-            .setContentText(aviso.texto)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(aviso.texto))
+            .setContentTitle(titulo)
+            .setContentText(texto)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(texto))
             .setContentIntent(abrir)
             .setAutoCancel(true)
             .build()

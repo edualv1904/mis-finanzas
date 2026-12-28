@@ -78,6 +78,8 @@ object Respaldo {
     private const val SPLITS = "splits"
 
     const val NOMBRE_CARPETA = "Respaldos Mis Finanzas"
+    /** Aparte de los respaldos. */
+    const val CARPETA_BITACORA = "Bitácora Mis Finanzas"
     private const val MOTIVO = "motivo"
     private const val AVISADO = "avisado"
     private const val VIGILADO_DESDE = "vigilado_desde"
@@ -158,16 +160,16 @@ object Respaldo {
 
     // ---------- Permiso de Google ----------
 
-    fun pedirPermiso(ctx: Context, alTerminar: (AuthorizationResult?, Exception?) -> Unit) {
+    fun pedirPermiso(ctx: Context, scope: String = SCOPE, alTerminar: (AuthorizationResult?, Exception?) -> Unit) {
         Identity.getAuthorizationClient(ctx)
-            .authorize(AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(SCOPE))).build())
+            .authorize(AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(scope))).build())
             .addOnSuccessListener { alTerminar(it, null) }
             .addOnFailureListener { alTerminar(null, it) }
     }
 
     /** Token sin interfaz; null si hay que volver a dar permiso desde la app. */
-    suspend fun tokenEnSilencio(ctx: Context): String? = suspendCancellableCoroutine { c ->
-        pedirPermiso(ctx) { r, e ->
+    suspend fun tokenEnSilencio(ctx: Context, scope: String = SCOPE): String? = suspendCancellableCoroutine { c ->
+        pedirPermiso(ctx, scope) { r, e ->
             when {
                 e != null -> c.resumeWithException(e)
                 r == null || r.hasResolution() -> c.resume(null)
@@ -261,7 +263,7 @@ object Respaldo {
             try {
                 sincronizarSplits(ctx, drive, carpeta)
             } catch (e: Exception) {
-                Log.w(TAG, "No se pudieron subir los tickets", e)
+                Bitacora.falla(ctx, Bitacora.Area.RESPALDO, "No se pudieron subir los tickets", e)
             }
             val copia = copiaDeLaBase(ctx)
             val movs = contar(copia)
@@ -273,15 +275,15 @@ object Respaldo {
             if (!sospechoso(movs, previos.firstOrNull()?.movs)) {
                 val sobran = sobran(listOf(nombre) + previos.map { it.nombre })
                 previos.filter { it.nombre in sobran }.forEach { p -> runCatching { drive.aPapelera(p.id) } }
-            } else Log.w(TAG, "Este respaldo trae $movs movimientos y el anterior ${previos.first().movs}: no se borra ninguno")
+            } else Bitacora.anotar(ctx, Bitacora.Area.RESPALDO, "Este respaldo trae $movs movimientos y el anterior ${previos.first().movs}: no borré ninguno", falla = true)
             ultimo = System.currentTimeMillis()
             prefs(ctx).edit().putLong(ULTIMO, ultimo).apply()
             ponerError(ctx, null)
             ponerMotivo(ctx, null)
-            Log.i(TAG, "Respaldo subido: $nombre")
+            Bitacora.anotar(ctx, Bitacora.Area.RESPALDO, "Subí el respaldo a Drive: $movs movimientos")
             null
         } catch (e: Exception) {
-            Log.w(TAG, "Falló el respaldo", e)
+            Bitacora.falla(ctx, Bitacora.Area.RESPALDO, "Falló el respaldo", e)
             val msg = if (e is Drive.HttpError && e.codigo == 401) "Google pidió volver a conectar Drive."
             else "No se pudo subir el respaldo (${e.message ?: e.javaClass.simpleName})."
             ponerError(ctx, msg)
@@ -389,10 +391,24 @@ object Respaldo {
                 sincronizarSplits(ctx, drive, carpeta(ctx, drive), soloGrupo = grupoId)
                 null
             } catch (e: Exception) {
-                Log.w(TAG, "Falló el respaldo del split", e)
+                Bitacora.falla(ctx, Bitacora.Area.RESPALDO, "Falló el respaldo del split", e)
                 if (e is Drive.HttpError && e.codigo == 401) "Google pidió volver a conectar Drive."
                 else "No se pudo subir el split (${e.message ?: e.javaClass.simpleName})."
             }
+        }
+    }
+
+    /** Sube [texto] (si hay) a su propia carpeta y manda a la papelera las bitácoras que [vencida] señale. */
+    internal suspend fun guardarBitacora(ctx: Context, token: String, nombre: String, texto: String?, vencida: (String) -> Boolean) = withContext(Dispatchers.IO) {
+        candado.withLock {
+            val drive = Drive(token)
+            val carpeta = carpeta(ctx, drive, CARPETA_BITACORA, "carpeta_bitacora")
+            if (texto != null) {
+                val tmp = File(ctx.cacheDir, "bitacora-subir.txt").apply { writeText(texto) }
+                try { drive.subir(nombre, carpeta, tmp, "text/plain") } finally { tmp.delete() }
+            }
+            drive.listar("'$carpeta' in parents and trashed = false and mimeType = 'text/plain' and name contains 'bitacora-'")
+                .filter { vencida(it.nombre) }.forEach { drive.aPapelera(it.id) }
         }
     }
 
@@ -490,6 +506,11 @@ object Respaldo {
         ctx.deleteDatabase(POR_RESTAURAR)
         Ajustes.cargar(ctx, deNuevo = true)
         EstadosTarjeta.cargar(ctx, deNuevo = true)
+        Presupuesto.cargar(ctx, deNuevo = true)
+        Documentos.cargar(ctx, deNuevo = true)
+        Recibos.cargar(ctx, deNuevo = true)
+        Alcanza.cargar(ctx, deNuevo = true)
+        Metas.cargar(ctx, deNuevo = true)
         val faltaron = if (token == null) 0 else bajarFotos(ctx, Drive(token))
         // Ya no es una instalación vacía: el próximo respaldo no debe preguntar otra vez.
         if (ultimo == 0L) {
@@ -499,7 +520,7 @@ object Respaldo {
         ponerError(ctx, null)
         runCatching { Registro.refrescarWidgets(ctx) }
         com.misfinanzas.widget.SplitWidget.refrescar(ctx)
-        Log.i(TAG, "Respaldo restaurado")
+        Bitacora.anotar(ctx, Bitacora.Area.RESPALDO, "Restauré un respaldo")
         faltaron
     } }
 
@@ -543,14 +564,14 @@ object Respaldo {
         return faltaron
     }
 
-    private fun carpeta(ctx: Context, drive: Drive): String {
-        prefs(ctx).getString(CARPETA, null)?.let { id ->
+    private fun carpeta(ctx: Context, drive: Drive, nombre: String = NOMBRE_CARPETA, llave: String = CARPETA): String {
+        prefs(ctx).getString(llave, null)?.let { id ->
             if (drive.existe(id)) return id
         }
         val id = drive.listar(
-            "name = '$NOMBRE_CARPETA' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
-        ).firstOrNull()?.id ?: drive.crearCarpeta(NOMBRE_CARPETA)
-        prefs(ctx).edit().putString(CARPETA, id).apply()
+            "name = '$nombre' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+        ).firstOrNull()?.id ?: drive.crearCarpeta(nombre)
+        prefs(ctx).edit().putString(llave, id).apply()
         return id
     }
 
@@ -629,7 +650,7 @@ class RespaldoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         val token = try {
             Respaldo.tokenEnSilencio(ctx)
         } catch (e: Exception) {
-            Log.w("Respaldo", "Sin token", e)
+            Bitacora.falla(ctx, Bitacora.Area.RESPALDO, "Google no dio acceso a Drive", e)
             Respaldo.ponerMotivo(ctx, "Google no dio acceso a Drive.")
             return Result.success()
         }
@@ -643,7 +664,7 @@ class RespaldoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
 }
 
 /** Lo mínimo de la API REST de Drive v3, sin librerías. */
-private class Drive(private val token: String) {
+internal class Drive(private val token: String) {
     class HttpError(val codigo: Int, cuerpo: String) : Exception("HTTP $codigo: ${cuerpo.take(200)}")
 
     private fun pedir(metodo: String, url: String, tipo: String? = null, cuerpo: ByteArray? = null): String {

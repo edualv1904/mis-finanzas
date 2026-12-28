@@ -75,6 +75,7 @@ fun PantallaPrincipal(
     onMapa: (() -> Unit)?,
     /** Tocar la barra de un tope, para cambiarlo. */
     onTope: (com.misfinanzas.Topes.Tope) -> Unit,
+    onPresupuesto: () -> Unit,
     /** El ojo: true = ocultar cantidades, false = mostrarlas (pide huella). */
     onOcultar: (Boolean) -> Unit,
     vm: FinanzasViewModel = viewModel(),
@@ -148,6 +149,8 @@ fun PantallaPrincipal(
     ) { padding ->
         ListaInicio(
             lista, pestana, ::elegirPestana, onTope, onClick = { editando = it }, scroll = scroll, modifier = Modifier.padding(padding),
+            // El presupuesto es de hoy: en otro mes solo estorba.
+            presupuesto = { if (mes == java.time.YearMonth.now()) resumenPresupuesto(vm)?.let { TarjetaPresupuesto(it, onPresupuesto) } },
             avisos = {
                 if (!tieneAcceso) AvisoPermiso(abrirAjustesNotificaciones)
                 else if ((callado ?: 0L) > com.misfinanzas.Escucha.AVISO_MS) AvisoCallado(callado!!) {
@@ -205,11 +208,13 @@ fun ListaInicio(
     modifier: Modifier = Modifier,
     scroll: LazyListState = rememberLazyListState(),
     avisos: @Composable () -> Unit = {},
+    presupuesto: @Composable () -> Unit = {},
 ) = LazyColumn(modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 96.dp)) {
     item(key = "totales") {
         Column(Modifier.padding(16.dp, 8.dp, 16.dp, 8.dp), Arrangement.spacedBy(12.dp)) {
             avisos()
             Total(lista, onTope)
+            presupuesto()
         }
     }
     stickyHeader(key = "pestanas") {

@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.misfinanzas.Ajustes
+import com.misfinanzas.Presupuesto
 import com.misfinanzas.R
 import com.misfinanzas.Respaldo
 import com.misfinanzas.Topes
@@ -32,6 +33,12 @@ fun PantallaMas(
     sinRevisar: Int,
     puedeBloquear: Boolean,
     onNotificaciones: () -> Unit,
+    onPresupuesto: () -> Unit,
+    onConoce: () -> Unit,
+    onBitacora: () -> Unit,
+    onMetas: () -> Unit,
+    onAlcanza: () -> Unit,
+    onDocumentos: () -> Unit,
     onTope: (Topes.Tope) -> Unit,
     onHuella: (Boolean) -> Unit,
     onOcultar: (Boolean) -> Unit,
@@ -54,7 +61,16 @@ fun PantallaMas(
                     },
                 )
             }
-            Bloque("Topes del mes") {
+            Bloque("Control de tu dinero") {
+                FilaAccion(
+                    "Presupuesto", Presupuesto.plan?.let { p -> "${dinero(p.total, mostrar = true)} · ${textoPeriodo(Presupuesto.periodo(p, java.time.LocalDate.now()))}" } ?: "Cuánto gastar con tus tarjetas",
+                    R.drawable.ic_payments, onClick = onPresupuesto,
+                )
+                Raya()
+                FilaAccion("¿Me alcanza?", "Si completas para tus pagos o para una compra", R.drawable.ic_account_balance, onClick = onAlcanza)
+                Raya()
+                FilaAccion("Metas", "Junta para algo o termina de pagar una deuda", R.drawable.ic_check_circle, onClick = onMetas)
+                Raya()
                 Topes.todos.forEachIndexed { i, t ->
                     val tope = Ajustes.tope(t)
                     if (i > 0) Raya()
@@ -63,6 +79,9 @@ fun PantallaMas(
                         if (t == Topes.APPS) R.drawable.ic_sports_esports else R.drawable.ic_restaurant, onClick = { onTope(t) },
                     )
                 }
+            }
+            Bloque("Documentos") {
+                FilaAccion("Estados y recibos", "Cuáles ya subiste a Drive cada mes", R.drawable.ic_receipt_long, onClick = onDocumentos)
             }
             Bloque("Privacidad y aspecto") {
                 FilaInterruptor(
@@ -79,6 +98,11 @@ fun PantallaMas(
                     "Respaldo en Drive", resumenRespaldo(), R.drawable.ic_cloud_upload, onClick = onRespaldo,
                     colorDetalle = if (Respaldo.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            Bloque("Ayuda") {
+                FilaAccion("Conoce la app", "Prueba lo que puede hacer, con datos de ejemplo", R.drawable.ic_category, onClick = onConoce)
+                Raya()
+                FilaAccion("Bitácora", "Qué ha hecho la app y si algo falló", R.drawable.ic_receipt_long, onClick = onBitacora)
             }
         }
     }

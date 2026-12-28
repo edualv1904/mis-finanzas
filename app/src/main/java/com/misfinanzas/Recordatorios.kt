@@ -80,6 +80,7 @@ class RecordatorioPagoWorker(ctx: Context, params: WorkerParameters) : Coroutine
 
         val tarjetas = dao.tarjetasConfig()
         AvisoEstado.revisar(applicationContext, tarjetas, hoy)
+        runCatching { Alcanza.revisar(applicationContext, hoy) }.onFailure { Bitacora.falla(applicationContext, Bitacora.Area.APP, "No pude revisar si te alcanza", it) }
         for (t in tarjetas) {
             if (t.avisarDiasAntes <= 0) continue
             val ciclo = Ciclos.para(t.diaCorte, t.diaLimite, hoy)

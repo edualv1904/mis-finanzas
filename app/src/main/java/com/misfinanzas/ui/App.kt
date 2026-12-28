@@ -33,11 +33,15 @@ import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.misfinanzas.Ajustes
+import com.misfinanzas.Alcanza
 import com.misfinanzas.BuildConfig
 import com.misfinanzas.Cobros
 import com.misfinanzas.Deudas
+import com.misfinanzas.Documentos
 import com.misfinanzas.FinanzasViewModel
 import com.misfinanzas.Personas
+import com.misfinanzas.Metas
+import com.misfinanzas.Presupuesto
 import com.misfinanzas.R
 import com.misfinanzas.Topes
 import com.misfinanzas.widget.FinanzasWidget
@@ -81,6 +85,7 @@ fun App(
             when {
                 pestanaPedida != null -> Seccion.PERSONAS
                 abrir == com.misfinanzas.AvisoEstado.ABRIR_TARJETAS -> Seccion.TARJETAS
+                abrir == Documentos.ABRIR || abrir == Alcanza.ABRIR || abrir == Metas.ABRIR -> Seccion.MAS
                 else -> Seccion.INICIO
             }
         )
@@ -88,6 +93,12 @@ fun App(
     var pestana by rememberSaveable { mutableStateOf(pestanaPedida ?: Pestana.PERSONAS) }
     var verMapa by rememberSaveable { mutableStateOf(false) }
     var verNotificaciones by rememberSaveable { mutableStateOf(false) }
+    var verPresupuesto by rememberSaveable { mutableStateOf(abrir == Presupuesto.ABRIR) }
+    var verDocumentos by rememberSaveable { mutableStateOf(abrir == Documentos.ABRIR) }
+    var verAlcanza by rememberSaveable { mutableStateOf(abrir == Alcanza.ABRIR) }
+    var verBitacora by rememberSaveable { mutableStateOf(false) }
+    var verMetas by rememberSaveable { mutableStateOf(abrir == Metas.ABRIR) }
+    var verConoce by rememberSaveable { mutableStateOf(false) }
     // Sube al tocar la barra: lo que estuviera abierto en la sección se cierra y empieza desde su lista.
     var visita by rememberSaveable { mutableStateOf(0) }
     val cobros by vm.cobros.collectAsStateWithLifecycle()
@@ -130,6 +141,12 @@ fun App(
         irAPestana(pestana)
         verMapa = false
         verNotificaciones = false
+        verPresupuesto = false
+        verDocumentos = false
+        verAlcanza = false
+        verConoce = false
+        verMetas = false
+        verBitacora = false
         visita++
         seccion = s
     }
@@ -140,8 +157,14 @@ fun App(
         else identificar("Para mostrar las cantidades") { cambiarOcultos(ctx, scope, false) }
     }
 
-    BackHandler(enabled = seccion != Seccion.INICIO || verMapa) {
+    BackHandler(enabled = seccion != Seccion.INICIO || verMapa || verPresupuesto) {
         when {
+            verPresupuesto -> verPresupuesto = false
+            verDocumentos -> verDocumentos = false
+            verAlcanza -> verAlcanza = false
+            verConoce -> verConoce = false
+            verMetas -> verMetas = false
+            verBitacora -> verBitacora = false
             verMapa -> verMapa = false
             verNotificaciones -> verNotificaciones = false
             grupoDesdePersona -> volverAPersona()
@@ -182,13 +205,41 @@ fun App(
     ) { margen ->
         Box(Modifier.padding(margen).consumeWindowInsets(margen)) {
             key(visita) {
-                when (seccion) {
+                if (verPresupuesto) PantallaPresupuesto(vm, onVolver = { verPresupuesto = false })
+                else if (verAlcanza) PantallaAlcanza(vm, onVolver = { verAlcanza = false })
+                else if (verBitacora) PantallaBitacora(com.misfinanzas.Bitacora.entradas, onVolver = { verBitacora = false })
+                else if (verMetas) PantallaMetas(vm, onVolver = { verMetas = false })
+                else if (verConoce) PantallaConoce(
+                    onIr = { t ->
+                        irA(
+                            when (t) {
+                                TemaConoce.TARJETAS -> Seccion.TARJETAS
+                                TemaConoce.SPLITS, TemaConoce.PERSONAS -> Seccion.PERSONAS
+                                TemaConoce.PRESUPUESTO, TemaConoce.ALCANZA, TemaConoce.METAS, TemaConoce.DOCUMENTOS -> Seccion.MAS
+                                TemaConoce.GASTOS, TemaConoce.WIDGETS -> Seccion.INICIO
+                            }
+                        )
+                        when (t) {
+                            TemaConoce.SPLITS -> pestana = Pestana.SPLIT
+                            TemaConoce.PERSONAS -> pestana = Pestana.PERSONAS
+                            TemaConoce.PRESUPUESTO -> verPresupuesto = true
+                            TemaConoce.ALCANZA -> verAlcanza = true
+                            TemaConoce.METAS -> verMetas = true
+                            TemaConoce.DOCUMENTOS -> verDocumentos = true
+                            else -> {}
+                        }
+                    },
+                    onVolver = { verConoce = false },
+                )
+                else if (verDocumentos) PantallaDocumentos(vm, onVolver = { verDocumentos = false })
+                else when (seccion) {
                     Seccion.INICIO ->
                         if (verMapa) PantallaMapa(vm, onVolver = { verMapa = false })
                         else PantallaPrincipal(
                             abrirAjustesNotificaciones,
                             onMapa = if (BuildConfig.HAY_MAPA) ({ verMapa = true }) else null,
                             onTope = { verTope = it.id },
+                            onPresupuesto = { verPresupuesto = true },
                             onOcultar = ocultar,
                             vm = vm,
                             grupos = datosGrupos,
@@ -259,6 +310,12 @@ fun App(
                             sinRevisar = sinRevisar,
                             puedeBloquear = puedeBloquear,
                             onNotificaciones = { verNotificaciones = true },
+                            onPresupuesto = { verPresupuesto = true },
+                            onBitacora = { verBitacora = true },
+                            onConoce = { verConoce = true },
+                            onMetas = { verMetas = true },
+                            onAlcanza = { verAlcanza = true },
+                            onDocumentos = { verDocumentos = true },
                             onTope = { verTope = it.id },
                             // Encenderla es libre; apagarla no, o cualquiera con tu teléfono desbloqueado podría hacerlo.
                             onHuella = { activa ->

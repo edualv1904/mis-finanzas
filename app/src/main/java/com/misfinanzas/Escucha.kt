@@ -60,6 +60,7 @@ object Escucha {
         val callado = calladoDesde(ctx) ?: return
         if (callado > CALLADA_MS) {
             Log.w(TAG, "Sin notificaciones desde hace ${callado / 60_000} min: reconectando el lector")
+            Bitacora.anotar(ctx, Bitacora.Area.LECTOR, "Llevaba más de ${callado / 3_600_000} h sin escuchar nada: lo reconecté", falla = true)
             reconectar(ctx)
         }
     }

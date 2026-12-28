@@ -38,6 +38,32 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
         val hoy = YearMonth.now()
         _mes.value = mesAlVolver(_mes.value, mesDeHoy, hoy)
         mesDeHoy = hoy
+        _hoy.value = java.time.LocalDate.now()
+    }
+
+    /** La fecha de hoy; se actualiza al regresar a la app. */
+    private val _hoy = MutableStateFlow(java.time.LocalDate.now())
+    val hoy: StateFlow<java.time.LocalDate> = _hoy.asStateFlow()
+
+    // ---------- Presupuesto ----------
+
+    fun gastosDe(p: Presupuesto.Periodo) = Presupuesto.rango(p, zona).let { (desde, hasta) -> dao.observarRango(desde, hasta) }
+
+    /** Depósitos de nómina de los meses que se pueden ver en Estados y recibos. */
+    val nominas: StateFlow<List<Documentos.Nomina>> =
+        dao.observarIngresosDesde(YearMonth.now().minusMonths(14).atDay(1).atStartOfDay(zona).toInstant().toEpochMilli())
+            .map { Documentos.nominas(it) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Sigue aunque salgas de la pantalla. */
+    fun leerDrive(mes: YearMonth, token: String? = null) = viewModelScope.launch { Recibos.sincronizar(getApplication(), token, mes) }
+
+    suspend fun alcanza(hoy: java.time.LocalDate) = Alcanza.resultado(getApplication(), hoy)
+
+    suspend fun gastosUltimos30(): Map<Presupuesto.Grupo, Double> {
+        val hoy = java.time.LocalDate.now()
+        val (desde, hasta) = Presupuesto.rango(Presupuesto.Periodo(hoy.minusDays(29), hoy), zona)
+        return Presupuesto.porGrupo(dao.gastosRango(desde, hasta), dao.tarjetasConfig().map { it.nombre }.toSet())
     }
 
     val transacciones: StateFlow<List<Transaccion>> = _mes

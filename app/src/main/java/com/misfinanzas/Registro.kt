@@ -93,8 +93,7 @@ object Registro {
                 )
                 dao.actualizar(junta)
                 refrescarWidgets(ctx)
-                if (pasarAPesos) runCatching { Topes.revisar(ctx, junta) } // apenas ahora cuenta
-                    .onFailure { Log.w("Registro", "No pude revisar los topes", it) }
+                if (pasarAPesos) revisarLimites(ctx, junta) // apenas ahora cuenta
                 return Resultado.FUSIONADO
             }
 
@@ -112,10 +111,16 @@ object Registro {
             )
             val id = dao.insertar(nueva)
             refrescarWidgets(ctx)
-            if (id > 0) runCatching { Topes.revisar(ctx, nueva) }
-                .onFailure { Log.w("Registro", "No pude revisar los topes", it) }
+            if (id > 0) revisarLimites(ctx, nueva)
             Resultado.NUEVO
         }
+
+    /** Avisos de topes, de presupuesto y de metas. Si algo falla ahí, el movimiento ya quedó guardado. */
+    private suspend fun revisarLimites(ctx: Context, t: Transaccion) {
+        runCatching { Topes.revisar(ctx, t) }.onFailure { Bitacora.falla(ctx, Bitacora.Area.MOVIMIENTOS, "No pude revisar los topes", it) }
+        runCatching { Presupuesto.revisar(ctx, t) }.onFailure { Bitacora.falla(ctx, Bitacora.Area.MOVIMIENTOS, "No pude revisar el presupuesto", it) }
+        runCatching { Metas.revisar(ctx, t) }.onFailure { Bitacora.falla(ctx, Bitacora.Area.MOVIMIENTOS, "No pude revisar las metas", it) }
+    }
 
     private suspend fun gemelaEnOtraMoneda(dao: TransaccionDao, pago: Pago, fuente: String, fecha: Long): Transaccion? {
         if (pago.tipo != Tipos.GASTO) return null
@@ -194,7 +199,7 @@ object Registro {
         } catch (e: CancellationException) {
             throw e // girar la pantalla cancela la carga: se reintenta al volver a abrir
         } catch (e: Exception) {
-            Log.w("Registro", "No se pudo cargar $ARCHIVO_IMPORTAR", e)
+            Bitacora.falla(ctx, Bitacora.Area.MOVIMIENTOS, "No se pudo cargar $ARCHIVO_IMPORTAR", e)
             archivo.renameTo(File(ctx.filesDir, ARCHIVO_ERROR))
             0
         }
@@ -324,6 +329,7 @@ object Registro {
         }
         archivo.delete()
         refrescarWidgets(ctx)
+        Bitacora.anotar(ctx, Bitacora.Area.MOVIMIENTOS, "Cargué $cargados movimientos de tus estados")
         Log.i("Registro", "Importados $cargados movimientos de $ARCHIVO_IMPORTAR")
         return cargados
     }
@@ -351,7 +357,7 @@ object Registro {
         val nuevo = t.id == 0L
         guardar(ctx, t, recordarCategoria)
         dao.etiquetarCruda(n.id, if (t.tipo == Tipos.MSI) Tipos.GASTO else t.tipo)
-        if (nuevo) runCatching { Topes.revisar(ctx, t) }.onFailure { Log.w("Registro", "No pude revisar los topes", it) }
+        if (nuevo) revisarLimites(ctx, t)
     }
 
     /** Ese aviso es de un movimiento que ya tenías: se marca como revisado y no se registra otro. */
