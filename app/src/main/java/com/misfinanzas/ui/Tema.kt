@@ -40,6 +40,17 @@ val Ingreso: Color get() = if (Ajustes.modoOscuro) Color(0xFF4CC38A) else Ingres
 val IngresoFondo: Color get() = if (Ajustes.modoOscuro) Color(0xFF16382A) else Color(0xFFE6F4EC)
 val IngresoSobreFondo: Color get() = if (Ajustes.modoOscuro) Color(0xFFB5E8CE) else Color(0xFF0B462B)
 
+/** Aviso antes de pasarse: del 80 % en adelante. Pasarse ya es rojo. */
+val Ambar: Color get() = if (Ajustes.modoOscuro) Color(0xFFF0B84A) else Color(0xFFAD6C12)
+/** El mismo aviso en letra chica, que necesita más contraste que una barra. */
+val AmbarTexto: Color get() = if (Ajustes.modoOscuro) Color(0xFFF0B84A) else Color(0xFF8A560E)
+
+/** Rojo de las barras: en oscuro, el del tema es casi rosa y junto al ámbar no se distinguía. */
+val Rojo: Color get() = if (Ajustes.modoOscuro) Color(0xFFFF7A6E) else Color(0xFFBA1A1A)
+
+val AmbarFondo: Color get() = if (Ajustes.modoOscuro) Color(0xFF3F2F10) else Color(0xFFFEF3C7)
+val AmbarSobreFondo: Color get() = if (Ajustes.modoOscuro) Color(0xFFFBE3AE) else Color(0xFF7A4A0A)
+
 /** Un color fijo (categoría, tarjeta) aclarado en modo oscuro para que se distinga del fondo. */
 fun Color.legible(): Color = when {
     !Ajustes.modoOscuro -> this

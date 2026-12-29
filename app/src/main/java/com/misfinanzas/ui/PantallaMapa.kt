@@ -1,5 +1,18 @@
 package com.misfinanzas.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -59,6 +72,21 @@ fun PantallaMapa(vm: FinanzasViewModel, onVolver: () -> Unit) {
         position = com.google.android.gms.maps.model.CameraPosition.fromLatLngZoom(CENTRO_INICIAL, 11f)
     }
 
+    val scope = rememberCoroutineScope()
+    // Al mover el mapa desde la orilla, Android lo toma como "atrás" y te sacaba: se sale con la flecha o con dos seguidos.
+    val ctx = LocalContext.current
+    var ultimoAtras by remember { mutableStateOf(0L) }
+    BackHandler {
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimoAtras < 2_000) onVolver()
+        else {
+            ultimoAtras = ahora
+            Toast.makeText(ctx, "Otra vez para salir del mapa", Toast.LENGTH_SHORT).show()
+        }
+    }
+    var elegida by remember { mutableStateOf<Long?>(null) }
+    val pines = remember { HashMap<Long, MarkerState>() }
+
     // Encuadra todos los pines del mes cada vez que cambian.
     LaunchedEffect(gastos.map { it.id }) {
         if (gastos.isEmpty()) return@LaunchedEffect
@@ -93,12 +121,12 @@ fun PantallaMapa(vm: FinanzasViewModel, onVolver: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
                 cameraPositionState = camara,
                 mapColorScheme = colorMapa(),
-                contentPadding = PaddingValues(bottom = 104.dp), // que la tarjeta no tape el logo de Google ni los pines
+                contentPadding = PaddingValues(bottom = 168.dp), // que las compras no tapen el logo de Google ni los pines
                 uiSettings = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false),
             ) {
                 gastos.forEach { t ->
                     Marker(
-                        state = MarkerState(LatLng(t.lat!!, t.lon!!)),
+                        state = pines.getOrPut(t.id) { MarkerState() }.apply { LatLng(t.lat!!, t.lon!!).let { if (position != it) position = it } },
                         title = t.comercio,
                         snippet = "${dinero(t)} · ${textoDia(diaDe(t.fecha))}",
                         icon = BitmapDescriptorFactory.defaultMarker(Iconos.de(t.categoria).tono()),
@@ -106,13 +134,42 @@ fun PantallaMapa(vm: FinanzasViewModel, onVolver: () -> Unit) {
                     )
                 }
             }
-            Tarjeta(Modifier.align(Alignment.BottomCenter).padding(16.dp), color = MaterialTheme.colorScheme.surface, borde = bordeSuave()) {
-                if (gastos.isEmpty()) Text("Sin compras con ubicación este mes", style = MaterialTheme.typography.titleSmall)
-                else Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${gastos.size} ${if (gastos.size == 1) "compra" else "compras"} en persona", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    Text(dinero(gastos.sumOf { it.pesos }), style = MaterialTheme.typography.titleMedium)
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 16.dp), Arrangement.spacedBy(8.dp)) {
+                Tarjeta(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surface, borde = bordeSuave(), margen = 12.dp) {
+                    if (gastos.isEmpty()) {
+                        Text("Sin compras con ubicación este mes", style = MaterialTheme.typography.titleSmall)
+                        Detalle("Las compras en línea no salen en el mapa.")
+                    } else Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${gastos.size} ${if (gastos.size == 1) "compra" else "compras"} en persona", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        Text(dinero(gastos.sumOf { it.pesos }), style = MaterialTheme.typography.titleMedium)
+                    }
                 }
-                Detalle("Toca un pin para ver la compra. Las compras en línea no salen en el mapa.")
+                // Tocar una compra la busca en el mapa; tocarla otra vez la abre.
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(gastos.sortedByDescending { it.fecha }, key = { it.id }) { t ->
+                        val esta = elegida == t.id
+                        Tarjeta(
+                            Modifier.width(220.dp), color = MaterialTheme.colorScheme.surface, margen = 12.dp,
+                            borde = if (esta) BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface) else bordeSuave(),
+                            onClick = {
+                                if (esta) editando = t
+                                else {
+                                    elegida = t.id
+                                    scope.launch {
+                                        runCatching { camara.animate(CameraUpdateFactory.newLatLngZoom(LatLng(t.lat!!, t.lon!!), 16f)) }
+                                        pines[t.id]?.showInfoWindow()
+                                    }
+                                }
+                            },
+                        ) {
+                            Text(t.comercio, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row {
+                                Detalle(if (esta) "Toca para abrirla" else textoDia(diaDe(t.fecha)), Modifier.weight(1f))
+                                Text(dinero(t), style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

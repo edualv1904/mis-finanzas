@@ -38,6 +38,15 @@ object Borrador {
         else -> "Efectivo"
     }
 
+    private val tipos = listOf(
+        Tipos.TRANSFERENCIA to Regex("""\b(?:enviaste|transferiste|transferencia\s+(?:enviada|exitosa|realizada))(?!\p{L})""", RegexOption.IGNORE_CASE),
+        Tipos.INGRESO to Regex("""\b(?:recibiste|te\s+(?:enviaron|transfirieron|depositaron)|devoluci[oó]n|reembolso|transferencia\s+recibida)(?!\p{L})""", RegexOption.IGNORE_CASE),
+        Tipos.GASTO to Regex("""\b(?:compra(?:ste)?|consumo|cargo)(?!\p{L})""", RegexOption.IGNORE_CASE),
+    )
+
+    /** Qué parece ser, para resaltar su botón. Null si no lo dice o si dice varias cosas ("devolución de tu compra"). */
+    fun tipo(texto: String): String? = tipos.filter { it.second.containsMatchIn(texto) }.singleOrNull()?.first
+
     /** El monto queda en 0 si no se encontró. */
     fun de(n: NotificacionCruda, tipo: String): Transaccion {
         val fuente = Fuentes.para(n.paquete)

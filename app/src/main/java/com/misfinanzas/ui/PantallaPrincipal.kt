@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -150,14 +153,17 @@ fun PantallaPrincipal(
         ListaInicio(
             lista, pestana, ::elegirPestana, onTope, onClick = { editando = it }, scroll = scroll, modifier = Modifier.padding(padding),
             // El presupuesto es de hoy: en otro mes solo estorba.
-            presupuesto = { if (mes == java.time.YearMonth.now()) resumenPresupuesto(vm)?.let { TarjetaPresupuesto(it, onPresupuesto) } },
-            avisos = {
-                if (!tieneAcceso) AvisoPermiso(abrirAjustesNotificaciones)
-                else if ((callado ?: 0L) > com.misfinanzas.Escucha.AVISO_MS) AvisoCallado(callado!!) {
-                    com.misfinanzas.Escucha.reconectar(ctx)
-                    callado = null
+            presupuesto = if (mes == java.time.YearMonth.now()) resumenPresupuesto(vm) else null, onPresupuesto = onPresupuesto,
+            avisos = buildList {
+                if (!tieneAcceso) add { AvisoPermiso(abrirAjustesNotificaciones) }
+                // Sin permiso es normal que no entre nada: con ese aviso basta.
+                else if ((callado ?: 0L) > com.misfinanzas.Escucha.AVISO_MS) add {
+                    AvisoCallado(callado ?: 0L) {
+                        com.misfinanzas.Escucha.reconectar(ctx)
+                        callado = null
+                    }
                 }
-                else if (!ubicacionSiempre && !Ajustes.sinAvisoUbicacion) AvisoUbicacion(ubicacionConcedida = ubicacion) { ubicacionSiempre = it }
+                if (!ubicacionSiempre && !Ajustes.sinAvisoUbicacion) add { AvisoUbicacion(ubicacionConcedida = ubicacion) { ubicacionSiempre = it } }
             },
         )
     }
@@ -207,14 +213,14 @@ fun ListaInicio(
     onClick: (Transaccion) -> Unit,
     modifier: Modifier = Modifier,
     scroll: LazyListState = rememberLazyListState(),
-    avisos: @Composable () -> Unit = {},
-    presupuesto: @Composable () -> Unit = {},
+    avisos: List<@Composable () -> Unit> = emptyList(),
+    presupuesto: com.misfinanzas.Presupuesto.Resumen? = null,
+    onPresupuesto: () -> Unit = {},
 ) = LazyColumn(modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 96.dp)) {
     item(key = "totales") {
         Column(Modifier.padding(16.dp, 8.dp, 16.dp, 8.dp), Arrangement.spacedBy(12.dp)) {
-            avisos()
-            Total(lista, onTope)
-            presupuesto()
+            Avisos(avisos)
+            Total(lista, onTope, presupuesto, onPresupuesto)
         }
     }
     stickyHeader(key = "pestanas") {
@@ -224,6 +230,22 @@ fun ListaInicio(
         }
     }
     if (pestana == 0) movimientos(lista, onClick) else resumen(lista)
+}
+
+/** Uno se ve completo; si se juntan varios, un renglón que se abre, para que no tapen lo gastado. */
+@Composable
+private fun Avisos(avisos: List<@Composable () -> Unit>) {
+    var abiertos by rememberSaveable { mutableStateOf(false) }
+    if (avisos.size > 1) Tarjeta(margen = 0.dp, color = AmbarFondo) {
+        Row(
+            Modifier.fillMaxWidth().clickable { abiertos = !abiertos }.padding(16.dp, 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("${avisos.size} avisos por atender", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = AmbarSobreFondo)
+            Text(if (abiertos) "Cerrar" else "Ver", style = MaterialTheme.typography.labelMedium, color = AmbarSobreFondo)
+        }
+    }
+    if (avisos.size == 1 || abiertos) avisos.forEach { it() }
 }
 
 /** Algo que hay que resolver para que la app siga registrando: qué pasa y el botón que lo arregla. */
@@ -288,42 +310,41 @@ private fun AvisoUbicacion(ubicacionConcedida: Boolean, onListo: (Boolean) -> Un
 /** En gastos cuenta solo tu parte de lo compartido en grupos. */
 private fun List<Transaccion>.total(tipo: String) = filter { it.tipo == tipo }.sumOf { if (tipo == Tipos.GASTO) it.mio else it.pesos }
 
+/** Todo lo del mes en una tarjeta: gastado, ingresos y balance, presupuesto y topes. */
 @Composable
-private fun Total(lista: List<Transaccion>, onTope: (com.misfinanzas.Topes.Tope) -> Unit) {
+private fun Total(
+    lista: List<Transaccion>,
+    onTope: (com.misfinanzas.Topes.Tope) -> Unit,
+    presupuesto: com.misfinanzas.Presupuesto.Resumen?,
+    onPresupuesto: () -> Unit,
+) {
     val gastos = lista.total(Tipos.GASTO)
     val ingresos = lista.total(Tipos.INGRESO)
     val balance = ingresos - gastos
-    Tarjeta(margen = 20.dp, espacio = 4.dp) {
+    Tarjeta(espacio = 4.dp) {
         Rotulo("Gastado este mes")
         Text(dinero(gastos), style = MaterialTheme.typography.displaySmall)
         Detalle(if (lista.size == 1) "1 movimiento" else "${lista.size} movimientos")
-        Linea(Modifier.padding(vertical = 10.dp))
-        Row {
-            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                Rotulo("Ingresos")
-                Text("+${dinero(ingresos)}", style = MaterialTheme.typography.titleMedium, color = Ingreso)
-            }
-            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                Rotulo("Balance")
-                Text(
-                    dinero(balance), style = MaterialTheme.typography.titleMedium,
-                    color = if (balance >= 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                )
-            }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Cifra("Ingresos", "+${dinero(ingresos)}", Modifier.weight(1f), Ingreso)
+            Cifra("Balance", dinero(balance), Modifier.weight(1f), if (balance >= 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+        }
+        presupuesto?.let {
+            Linea(Modifier.padding(top = 12.dp, bottom = 4.dp))
+            PresupuestoEnInicio(it, onPresupuesto)
         }
         val topes = com.misfinanzas.Topes.todos.filter { Ajustes.tope(it) > 0 }
         if (topes.isNotEmpty()) {
-            Linea(Modifier.padding(vertical = 10.dp))
+            Linea(Modifier.padding(vertical = 8.dp))
             topes.forEach { t -> BarraTope(t.nombre, com.misfinanzas.Topes.total(t, lista), Ajustes.tope(t)) { onTope(t) } }
         }
     }
 }
 
-/** Cuánto llevas de un tope del mes; la barra se pone roja al pasarte. */
+/** Cuánto llevas de un tope del mes; ámbar desde el 80 % y roja al llegar. */
 @Composable
 private fun BarraTope(nombre: String, total: Double, tope: Double, onClick: () -> Unit) {
     val pasado = total >= tope - 0.005
-    val color = if (pasado) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable(onClickLabel = "Cambiar tope", onClick = onClick).padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(nombre, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -335,14 +356,7 @@ private fun BarraTope(nombre: String, total: Double, tope: Double, onClick: () -
             )
         }
         Spacer(Modifier.height(6.dp))
-        LinearProgressIndicator(
-            progress = { (total / tope).coerceIn(0.0, 1.0).toFloat() },
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-            color = color,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            gapSize = 0.dp,
-            drawStopIndicator = {},
-        )
+        BarraFina((total / tope).toFloat(), colorLimite(total / tope, pasado))
     }
 }
 
@@ -386,6 +400,7 @@ private fun LazyListScope.movimientos(lista: List<Transaccion>, onClick: (Transa
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilaTransaccion(t: Transaccion, onClick: () -> Unit) {
     Row(
@@ -396,20 +411,21 @@ private fun FilaTransaccion(t: Transaccion, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(t.comercio, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                // Lo cargado de estados de cuenta no trae hora, solo el día.
+            FlowRow(
+                Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                // Lo cargado de estados de cuenta y las mensualidades no traen hora, solo el día.
+                val sinHora = t.tipo == Tipos.MSI || t.fuente == Meses.FUENTE || t.fuente == "estado"
+                Detalle(if (sinHora) t.tarjeta else "${t.tarjeta} · ${hora(t.fecha)}", Modifier.align(Alignment.CenterVertically))
+                if (!t.enPesos) Etiqueta("Falta el monto en pesos", alerta = true)
+                t.miParte?.let { Etiqueta("Tu parte ${dinero(it)}") }
                 when {
-                    t.tipo == Tipos.MSI -> "${t.tarjeta} · a meses"
-                    t.fuente == Meses.FUENTE -> "${t.tarjeta} · mensualidad ${t.nota}"
-                    t.fuente == "manual" -> "${t.tarjeta} · ${hora(t.fecha)} · manual"
-                    t.fuente == "estado" -> "${t.tarjeta} · estado de cuenta"
-                    else -> "${t.tarjeta} · ${hora(t.fecha)}"
-                } + (t.miParte?.let { " · tu parte ${dinero(it)}" } ?: "") + (if (t.enPesos) "" else " · falta el monto en pesos"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+                    t.tipo == Tipos.MSI -> Etiqueta("A meses")
+                    t.fuente == Meses.FUENTE -> Etiqueta(t.nota.orEmpty().replace("/", " de ").ifBlank { "Mensualidad" })
+                    t.fuente == "manual" -> Etiqueta("Manual")
+                    t.fuente == "estado" -> Etiqueta("Estado de cuenta")
+                }
+            }
         }
         Spacer(Modifier.width(12.dp))
         when (t.tipo) {

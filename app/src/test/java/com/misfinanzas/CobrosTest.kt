@@ -56,6 +56,14 @@ class CobrosTest {
     }
 
     @Test
+    fun empiezaEnUnMesFuturo() {
+        val febrero = YearMonth.of(2027, 2)
+        // Desde hoy no hay nada que cobrar antes de su primer mes; con ese mes ya hay uno.
+        assertTrue(Cobros.mesesHasta(febrero, 2, nov).isEmpty())
+        assertEquals(listOf(febrero to 1), Cobros.mesesHasta(febrero, 2, febrero))
+    }
+
+    @Test
     fun transferenciaQueCoincide() {
         assertTrue(Cobros.coincide(1001.0, 1000.00))
         assertTrue(Cobros.coincide(40.0, 39.90))

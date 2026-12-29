@@ -18,6 +18,15 @@ class BorradorTest {
     }
 
     @Test
+    fun tipoSoloSiEsClaro() {
+        assertEquals(Tipos.TRANSFERENCIA, Borrador.tipo("Enviaste $350.00 a ANA SOL"))
+        assertEquals(Tipos.INGRESO, Borrador.tipo("Recibiste una transferencia de ANA SOL"))
+        assertEquals(Tipos.GASTO, Borrador.tipo("Compra aprobada en CAFE LUNA por $80.00"))
+        assertNull("dice dos cosas", Borrador.tipo("Devolución de tu compra en CAFE LUNA"))
+        assertNull(Borrador.tipo("Tu tarjeta está lista"))
+    }
+
+    @Test
     fun comercios() {
         assertEquals("CAFE LUNA", Borrador.comercio("Compra aprobada en CAFE LUNA por $80.00"))
         assertEquals("CAFE LUNA", Borrador.comercio("Hiciste un pago de $80.00 en CAFE LUNA."))

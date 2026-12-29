@@ -1,6 +1,7 @@
 package com.misfinanzas.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -113,12 +114,12 @@ fun ContenidoPresupuesto(r: Resumen?, hayPlan: Boolean, onVolver: () -> Unit, on
                 Tarjeta(margen = 20.dp, espacio = 4.dp) { Principal(r) }
                 if (r.terminado) BotonPrincipal("Hacer el siguiente", onEditar, Modifier.fillMaxWidth(), alto = 52.dp)
                 Seccion("Por grupo")
-                Column {
+                Tarjeta(margen = 0.dp) { Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     r.grupos.entries.filter { (_, a) -> a.limite > 0 || a.gastado > 0 }.forEachIndexed { i, (g, a) ->
                         if (i > 0) Linea()
                         FilaGrupo(g, a)
                     }
-                }
+                } }
                 Detalle("Cuenta solo compras con tarjeta de crédito y tu parte en los splits. No incluye mensualidades ni intereses.", Modifier.padding(top = 8.dp))
             }
         }
@@ -163,7 +164,7 @@ private fun FilaGrupo(g: Grupo, a: Avance) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(g.nombre, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (a.limite > 0 && a.nivel >= 80 && !a.pasado) InsigniaNeutra("${"%.0f".format(a.fraccion * 100)} %")
+                if (a.limite > 0 && a.nivel >= 80 && !a.pasado) InsigniaAviso("${"%.0f".format(a.fraccion * 100)} %")
             }
             Row {
                 Detalle(if (a.limite > 0) "${dinero(a.gastado)} de ${dinero(a.limite)}" else "${dinero(a.gastado)} · sin límite", Modifier.weight(1f))
@@ -177,10 +178,10 @@ private fun FilaGrupo(g: Grupo, a: Avance) {
     }
 }
 
-/** Barra de lo gastado; roja solo si se pasó. [hoy] (0 a 1) marca por dónde va el periodo. */
+/** Barra de lo gastado; ámbar desde el 80 % y roja si se pasó. [hoy] (0 a 1) marca por dónde va el periodo. */
 @Composable
 private fun BarraAvance(a: Avance, modifier: Modifier = Modifier, hoy: Float? = null) {
-    val color = if (a.pasado) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    val color = colorLimite(if (a.limite > 0) a.gastado / a.limite else 0.0, a.pasado)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val ancho = maxWidth
         Column {
@@ -195,9 +196,12 @@ private fun BarraAvance(a: Avance, modifier: Modifier = Modifier, hoy: Float? = 
     }
 }
 
-/** En Inicio: lo que queda y cuánto por día; se toca para ver el detalle. */
+/** En Inicio, dentro de la tarjeta del mes: lo que queda y cuánto por día; se toca para ver el detalle. */
 @Composable
-fun TarjetaPresupuesto(r: Resumen, onClick: () -> Unit) = Tarjeta(onClick = onClick, espacio = 4.dp) {
+fun PresupuestoEnInicio(r: Resumen, onClick: () -> Unit) = Column(
+    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraSmall).clickable(onClickLabel = "Ver presupuesto", onClick = onClick).padding(vertical = 4.dp),
+    Arrangement.spacedBy(2.dp),
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Presupuesto", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
         Detalle(textoPeriodo(r.periodo))
@@ -205,10 +209,10 @@ fun TarjetaPresupuesto(r: Resumen, onClick: () -> Unit) = Tarjeta(onClick = onCl
     }
     Text(
         (when { r.total.pasado -> "Te pasaste por "; r.terminado -> "Te sobraron "; else -> "Te quedan " }) + dinero(kotlin.math.abs(r.total.quedan)),
-        style = MaterialTheme.typography.titleLarge, color = if (r.total.pasado) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.titleMedium, color = if (r.total.pasado) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
     )
-    BarraAvance(r.total, Modifier.padding(top = 6.dp), hoy = r.tiempo.takeIf { !r.terminado && !r.porEmpezar })
-    Detalle(textoPorDia(r), Modifier.padding(top = 4.dp))
+    BarraAvance(r.total, Modifier.padding(top = 4.dp), hoy = r.tiempo.takeIf { !r.terminado && !r.porEmpezar })
+    Detalle(textoPorDia(r), Modifier.padding(top = 2.dp))
     val pasados = r.grupos.filter { it.value.pasado }.keys
     if (pasados.isNotEmpty() && !r.total.pasado) Detalle("Te pasaste en ${pasados.joinToString(", ") { it.nombre.lowercase() }}", color = MaterialTheme.colorScheme.error)
 }

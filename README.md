@@ -25,6 +25,8 @@ No está en la Play Store; se instala con ADB.
 - "Ocultar cantidades" (el ojo de arriba) para enseñar la app sin mostrar cifras; también aplica al widget de
   gastos. Volver a mostrarlas pide huella o PIN. Split siempre se ve.
 - Modo oscuro (se activa en Más; los widgets siguen blancos).
+- **Línea de crédito usada** (opcional): escribes el límite al editar la tarjeta y te dice qué porcentaje llevas y cuánto
+  te queda, contando completas las compras a meses. Ámbar desde el 80 %, roja al llenarse.
 - Mapa de gastos: cada compra en persona guarda dónde estabas al pagar (una sola lectura de ubicación,
   no te sigue). Las compras en línea y suscripciones no se ubican. También puedes poner el lugar a mano.
 - Widget con lo gastado esta semana y hoy, y captura rápida de gastos a mano.
@@ -77,6 +79,7 @@ app/src/main/java/com/misfinanzas/
   Registro.kt         Única vía de escritura: llaves anti-duplicado, fusión, importar archivo
   Ciclos.kt           Fechas de corte / límite de pago
   EstadosTarjeta.kt   Monto del banco y lo abonado por corte
+  Lineas.kt           Límite de crédito por tarjeta y cuánto está usado
   Recordatorios.kt    Aviso de fecha límite de pago
   AvisoEstado.kt      Aviso de "ya salió tu estado de cuenta"
   Borrador.kt         Llena el formulario de un aviso por revisar

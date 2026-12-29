@@ -1,5 +1,6 @@
 package com.misfinanzas.ui
 
+import com.misfinanzas.Borrador
 import androidx.compose.ui.text.style.TextAlign
 import com.misfinanzas.R
 import androidx.compose.foundation.horizontalScroll
@@ -150,19 +151,20 @@ private fun Aviso(n: NotificacionCruda, onEtiquetar: (NotificacionCruda, String?
         LogoPaquete(n.paquete, tamano = 24.dp)
         Text(nombreApp(n.paquete), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
         Detalle("${textoDia(diaDe(n.fecha))} ${hora(n.fecha)}")
+        if (n.etiqueta == null) BotonTexto("Ignorar", { onEtiquetar(n, Filtro.IGNORADAS.etiqueta) })
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (n.titulo.isNotBlank()) Text(sinMontos(n.titulo), style = MaterialTheme.typography.titleSmall)
         if (n.texto.isNotBlank()) Text(sinMontos(n.texto), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    if (n.etiqueta == null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (n.etiqueta == null) {
+        // Resalta uno solo si el aviso lo dice claro; si no, los tres quedan iguales.
+        val sugerido = remember(n.id) { Borrador.tipo("${n.titulo}\n${n.texto}") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BotonTonal("Gasto", { onMovimiento(Tipos.GASTO) }, Modifier.weight(1f))
-            BotonTonal("Ingreso", { onMovimiento(Tipos.INGRESO) }, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BotonTonal("Transferencia", { onMovimiento(Tipos.TRANSFERENCIA) }, Modifier.weight(1f))
-            BotonBorde("Ignorar", { onEtiquetar(n, Filtro.IGNORADAS.etiqueta) }, Modifier.weight(1f))
+            listOf(Tipos.GASTO to "Gasto", Tipos.INGRESO to "Ingreso", Tipos.TRANSFERENCIA to "Transfer.").forEach { (tipo, texto) ->
+                if (tipo == sugerido) BotonPrincipal(texto, { onMovimiento(tipo) }, Modifier.weight(1f))
+                else BotonTonal(texto, { onMovimiento(tipo) }, Modifier.weight(1f))
+            }
         }
     } else BotonBorde("Deshacer", { onEtiquetar(n, null) })
 }

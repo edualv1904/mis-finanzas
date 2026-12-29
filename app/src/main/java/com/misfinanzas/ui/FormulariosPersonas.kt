@@ -7,7 +7,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -19,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.misfinanzas.Montos
 import com.misfinanzas.Cobros
@@ -45,6 +51,8 @@ data class Datos(
     val meses: Int?,
     val actual: Int,
     val esteMesPagado: Boolean,
+    /** Mes del primer pago cuando no es este; null = según [dia] y [actual]. */
+    val desde: YearMonth? = null,
 )
 
 enum class TipoCobro(val texto: String) { UNA_VEZ("Una vez"), CADA_MES("Cada mes"), MESES("Varios meses") }
@@ -78,11 +86,18 @@ fun FormularioMeDebe(
     var actual by remember { mutableStateOf("1") }
     var esteMesPagado by remember { mutableStateOf(false) }
 
+    // Mes del primer pago, solo si lo mueves; de entrada es este (o el siguiente si el día ya pasó y es una vez).
+    var elegido by remember { mutableStateOf<YearMonth?>(null) }
+
     val lista = conEscrito(elegidas, escrito, conocidas, varias = !editar)
     val montoN = leerMonto(monto)
     val diaN = dia.toIntOrNull()?.takeIf { it in 1..31 }
     val totalN = total.toIntOrNull()?.takeIf { it >= 2 }
-    val actualN = if (tipo == TipoCobro.MESES && !editar) actual.toIntOrNull()?.takeIf { totalN != null && it in 1..totalN } else 1
+    val esteMes = YearMonth.now()
+    val normal = if (tipo == TipoCobro.UNA_VEZ && diaN != null) Cobros.mesDeUnaVez(LocalDate.now(), diaN) else esteMes
+    val primero = elegido?.takeIf { it > normal } ?: normal
+    val futuro = primero > esteMes
+    val actualN = if (tipo == TipoCobro.MESES && !editar && !futuro) actual.toIntOrNull()?.takeIf { totalN != null && it in 1..totalN } else 1
     val valido = (grupo != null || (lista.isNotEmpty() && (!editar || lista.size == 1))) && concepto.isNotBlank() && montoN != null &&
         diaN != null && (tipo != TipoCobro.MESES || (totalN != null && actualN != null))
 
@@ -92,7 +107,7 @@ fun FormularioMeDebe(
         habilitado = valido,
         onGuardar = {
             val meses = when (tipo) { TipoCobro.UNA_VEZ -> 1; TipoCobro.CADA_MES -> null; TipoCobro.MESES -> totalN }
-            onGuardar(Datos(lista, concepto.trim(), montoN!!, diaN!!, meses, actualN ?: 1, esteMesPagado))
+            onGuardar(Datos(lista, concepto.trim(), montoN!!, diaN!!, meses, actualN ?: 1, esteMesPagado && !futuro, primero.takeIf { it > normal }))
         },
     ) {
         if (grupo != null) Campo("Se aplica a") { Text(grupo.joinToString(", ") { it.persona }) }
@@ -115,16 +130,21 @@ fun FormularioMeDebe(
             CampoNumero(if (tipo == TipoCobro.UNA_VEZ) "Paga el día" else "Día", dia, Modifier.weight(1f)) { dia = it }
             if (tipo == TipoCobro.MESES) {
                 CampoNumero("Total de meses", total, Modifier.weight(1f)) { total = it }
-                if (!editar) CampoNumero("En qué mes va", actual, Modifier.weight(1f)) { actual = it }
+                if (!editar && !futuro) CampoNumero("En qué mes va", actual, Modifier.weight(1f)) { actual = it }
             }
         }
-        if (tipo == TipoCobro.UNA_VEZ && diaN != null && !editar) {
-            val mes = Cobros.mesDeUnaVez(LocalDate.now(), diaN)
-            Detalle("Te recuerdo si no te paga para el $diaN de ${textoMes(mes).substringBefore(" ").lowercase()}.")
+        if (!editar) Campo(if (tipo == TipoCobro.UNA_VEZ) "En qué mes" else "Primer pago") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { elegido = primero.minusMonths(1) }, enabled = primero > normal) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Mes anterior") }
+                Text(textoMes(primero), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = { elegido = primero.plusMonths(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente") }
+            }
         }
+        if (tipo == TipoCobro.UNA_VEZ && diaN != null && !editar)
+            Detalle("Te recuerdo si no te paga para el $diaN de ${textoMes(primero).substringBefore(" ").lowercase()}.")
         if (tipo == TipoCobro.MESES && !editar && totalN != null && actualN != null && actualN > 1)
             Detalle("Las ${actualN - 1} anteriores se marcan como pagadas.")
-        if (!editar && tipo != TipoCobro.UNA_VEZ) Tarjeta(margen = 0.dp) {
+        if (!editar && tipo != TipoCobro.UNA_VEZ && !futuro) Tarjeta(margen = 0.dp) {
             FilaInterruptor("Este mes ya me pagó", "Marca este mes como cobrado", esteMesPagado, { esteMesPagado = it })
         }
         if (editar) Detalle("Los meses ya pagados no cambian; lo pendiente toma el monto y día nuevos.")

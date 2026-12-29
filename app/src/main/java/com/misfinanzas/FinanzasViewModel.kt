@@ -167,7 +167,7 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun crearAcuerdo(d: com.misfinanzas.ui.Datos) = viewModelScope.launch {
-        val desde = if (d.meses == 1) Cobros.mesDeUnaVez(java.time.LocalDate.now(), d.dia) else null
+        val desde = d.desde ?: if (d.meses == 1) Cobros.mesDeUnaVez(java.time.LocalDate.now(), d.dia) else null
         Cobros.crear(getApplication(), d.personas, d.concepto, d.monto, d.dia, d.meses, d.actual, d.esteMesPagado, desde)
     }
 

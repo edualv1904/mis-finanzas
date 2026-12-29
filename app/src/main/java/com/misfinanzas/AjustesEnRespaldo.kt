@@ -12,7 +12,7 @@ object AjustesEnRespaldo {
     const val TABLA = "respaldo_ajustes"
 
     /** Completas. Fuera quedan `escucha` y `split_widget`, que son de cada instalación. */
-    private val ARCHIVOS = listOf("ajustes", "estados_tarjeta", "cobros", "debo", "topes", "registro", "avisos_pago", "presupuesto", "documentos", "alcanza", "metas", "recibos")
+    private val ARCHIVOS = listOf("ajustes", "estados_tarjeta", "cobros", "debo", "topes", "registro", "avisos_pago", "presupuesto", "documentos", "alcanza", "metas", "recibos", "lineas")
     /** De `respaldo` solo dónde quedó en Drive cada split y cada foto; la conexión y el WiFi son de cada instalación. */
     private const val RESPALDO = "respaldo"
     private val DE_RESPALDO = setOf("tickets", "splits")

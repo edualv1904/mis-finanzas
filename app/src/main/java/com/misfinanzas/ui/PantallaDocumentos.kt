@@ -140,11 +140,22 @@ fun ContenidoDocumentos(
                 IconButton(onClick = { onSiguiente?.invoke() }, enabled = onSiguiente != null) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente") }
             }
             val (recibos, estados) = docs.partition { it.nomina }
+            val todosHechos = hechos + porClave.keys
+            val van = docs.count { it.clave in todosHechos }
+            Tarjeta(espacio = 8.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (docs.isNotEmpty() && van == docs.size) "Mes completo" else "$van de ${docs.size} listos", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    if (docs.isNotEmpty()) Detalle("${van * 100 / docs.size} %")
+                }
+                BarraFina(if (docs.isEmpty()) 0f else van.toFloat() / docs.size, if (docs.isNotEmpty() && van == docs.size) Ingreso else MaterialTheme.colorScheme.onSurface)
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BotonPrincipal("Abrir portal de nómina", if (conEnlace) onAbrir else onCambiarEnlace, Modifier.weight(1f))
+                    if (conEnlace) BotonTexto("Cambiar enlace", onCambiarEnlace)
+                }
+            }
             Lista("Estados de cuenta", estados, hechos, hoy, onMarcar)
             Lista("Recibos de nómina", recibos, hechos + porClave.keys, hoy, onMarcar, porClave, nominas, onVer)
             lectura()
-            BotonPrincipal("Abrir portal de nómina", if (conEnlace) onAbrir else onCambiarEnlace, Modifier.fillMaxWidth())
-            if (conEnlace) BotonTexto("Cambiar enlace", onCambiarEnlace, Modifier.align(Alignment.CenterHorizontally))
             Detalle(if (Recibos.activo) "El sábado después de tu nómina te recuerdo lo que falte." else "Marca cada uno cuando lo subas a Drive. El sábado después de tu nómina te recuerdo los que falten.", Modifier.padding(top = 8.dp))
         }
     }

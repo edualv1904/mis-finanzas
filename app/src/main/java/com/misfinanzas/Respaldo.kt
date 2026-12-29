@@ -506,6 +506,7 @@ object Respaldo {
         ctx.deleteDatabase(POR_RESTAURAR)
         Ajustes.cargar(ctx, deNuevo = true)
         EstadosTarjeta.cargar(ctx, deNuevo = true)
+        Lineas.cargar(ctx, deNuevo = true)
         Presupuesto.cargar(ctx, deNuevo = true)
         Documentos.cargar(ctx, deNuevo = true)
         Recibos.cargar(ctx, deNuevo = true)

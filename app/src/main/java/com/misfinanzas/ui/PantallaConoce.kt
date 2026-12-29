@@ -1,5 +1,6 @@
 package com.misfinanzas.ui
 
+import androidx.compose.ui.graphics.Color
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
@@ -55,17 +56,20 @@ import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.roundToInt
 
-/** Los temas de "Conoce la app". [ir]: cómo se llama su pantalla real; null = no tiene. */
-enum class TemaConoce(val titulo: String, val resumen: String, val explica: String, @DrawableRes val icono: Int, val ir: String?) {
-    GASTOS("Gastos automáticos", "Se anotan solos cuando pagas", "Toca una compra. La app lee el aviso del banco, la anota y le pone categoría.", R.drawable.ic_bolt, "Inicio"),
-    TARJETAS("Tarjetas", "Cuándo cortan y cuánto pagar", "Esta tarjeta corta el 10 y se paga el 30. Mueve el día de la compra y mira cuándo te toca pagarla.", R.drawable.ic_credit_card, "Tarjetas"),
-    PRESUPUESTO("Presupuesto", "Cuánto te queda por día", "Mueve el control y mira cómo cambia lo que puedes gastar al día.", R.drawable.ic_payments, "Presupuesto"),
-    ALCANZA("¿Me alcanza?", "Antes de comprar algo", "Tienes ${dinero(4000.0, true)}, el 4 pagas ${dinero(2500.0, true)} de tarjeta y el 15 llega tu quincena. Mueve el precio de lo que quieres comprar.", R.drawable.ic_account_balance, "¿Me alcanza?"),
-    METAS("Metas", "Juntar para algo o pagar una deuda", "Quieres juntar ${dinero(12000.0, true)} para un viaje. Mueve cuánto apartas cada quincena.", R.drawable.ic_check_circle, "Metas"),
-    SPLITS("Splits", "Dividir gastos con amigos", "Pagaste una cena de ${dinero(1200.0, true)}. Elige quiénes fueron.", R.drawable.ic_people, "Splits"),
-    PERSONAS("Me deben y Debo", "Quién paga y cuándo", "Marca lo que ya se pagó y mira cómo cambian las cuentas.", R.drawable.ic_swap_horiz, "Personas"),
-    DOCUMENTOS("Estados y recibos", "Lo que falta subir", "Marca lo que ya subiste. El sábado después de tu nómina te recuerdo solo lo que falte.", R.drawable.ic_receipt_long, "Estados y recibos"),
-    WIDGETS("Widgets", "Tus gastos sin abrir la app", "Así se ve en tu pantalla de inicio. Toca el botón para simular una compra.", R.drawable.ic_home, null),
+/** Cómo se agrupan los temas en el índice. */
+enum class BloqueConoce(val titulo: String) { DIA("Día a día"), PLANEACION("Planeación"), COMPARTIDOS("Compartidos y papeles") }
+
+/** Los temas de "Conoce la app", en el orden de sus bloques. [ir]: cómo se llama su pantalla real; null = no tiene. */
+enum class TemaConoce(val bloque: BloqueConoce, val titulo: String, val resumen: String, val explica: String, @DrawableRes val icono: Int, val ir: String?) {
+    GASTOS(BloqueConoce.DIA, "Gastos automáticos", "Se anotan solos cuando pagas", "Toca una compra. La app lee el aviso del banco, la anota y le pone categoría.", R.drawable.ic_bolt, "Inicio"),
+    TARJETAS(BloqueConoce.DIA, "Tarjetas", "Cuándo pagar y cuánto llevas de tu línea", "Esta tarjeta corta el 10 y se paga el 30. Mueve el día de la compra y mira cuándo te toca pagarla. Si pones su límite de crédito, también ves cuánto llevas usado.", R.drawable.ic_credit_card, "Tarjetas"),
+    WIDGETS(BloqueConoce.DIA, "Widgets", "Tus gastos sin abrir la app", "Así se ve en tu pantalla de inicio. Toca el botón para simular una compra.", R.drawable.ic_home, null),
+    PRESUPUESTO(BloqueConoce.PLANEACION, "Presupuesto", "Cuánto te queda por día", "Mueve el control y mira cómo cambia lo que puedes gastar al día. La barra se pone ámbar al 80 % y roja si te pasas.", R.drawable.ic_payments, "Presupuesto"),
+    ALCANZA(BloqueConoce.PLANEACION, "¿Me alcanza?", "Antes de comprar algo", "Tienes ${dinero(4000.0, true)}, el 4 pagas ${dinero(2500.0, true)} de tarjeta y el 15 llega tu quincena. Mueve el precio de lo que quieres comprar.", R.drawable.ic_account_balance, "¿Me alcanza?"),
+    METAS(BloqueConoce.PLANEACION, "Metas", "Juntar para algo o pagar una deuda", "Quieres juntar ${dinero(12000.0, true)} para un viaje. Mueve cuánto apartas cada quincena.", R.drawable.ic_check_circle, "Metas"),
+    SPLITS(BloqueConoce.COMPARTIDOS, "Splits", "Dividir gastos con amigos", "Pagaste una cena de ${dinero(1200.0, true)}. Elige quiénes fueron.", R.drawable.ic_people, "Splits"),
+    PERSONAS(BloqueConoce.COMPARTIDOS, "Me deben y Debo", "Quién paga y cuándo", "Marca lo que ya se pagó y mira cómo cambian las cuentas. Un cobro puede empezar este mes o uno que todavía no llega.", R.drawable.ic_swap_horiz, "Personas"),
+    DOCUMENTOS(BloqueConoce.COMPARTIDOS, "Estados y recibos", "Lo que falta subir", "Marca lo que ya subiste. El sábado después de tu nómina te recuerdo solo lo que falte.", R.drawable.ic_receipt_long, "Estados y recibos"),
 }
 
 private const val ARCHIVO = "conoce"
@@ -105,19 +109,24 @@ fun IndiceConoce(vistos: Set<String>, onAbrir: (TemaConoce) -> Unit, onVolver: (
                 Avance(van.toFloat() / total, Modifier.weight(1f))
                 Detalle("$van de $total vistos")
             }
-            TemaConoce.entries.forEachIndexed { i, t ->
-                if (i > 0) Linea()
-                Row(
-                    Modifier.fillMaxWidth().clickable { onAbrir(t) }.padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CirculoIcono(t.icono, 40.dp)
-                    Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                        Text(t.titulo, style = MaterialTheme.typography.titleSmall)
-                        Detalle(t.resumen)
+            BloqueConoce.entries.forEach { bloque ->
+                Rotulo(bloque.titulo, Modifier.padding(top = 12.dp, bottom = 8.dp))
+                Tarjeta(margen = 0.dp) {
+                    TemaConoce.entries.filter { it.bloque == bloque }.forEachIndexed { i, t ->
+                        if (i > 0) Linea(Modifier.padding(horizontal = 16.dp))
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onAbrir(t) }.padding(16.dp, 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CirculoIcono(t.icono, 40.dp)
+                            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                                Text(t.titulo, style = MaterialTheme.typography.titleSmall)
+                                Detalle(t.resumen)
+                            }
+                            if (t.name in vistos) Icon(Icons.Default.Check, "Visto")
+                            else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    if (t.name in vistos) Icon(Icons.Default.Check, "Visto")
-                    else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -173,13 +182,7 @@ fun LeccionConoce(t: TemaConoce, onCerrar: () -> Unit, onIr: () -> Unit, onSigui
 private fun d(x: Double) = dinero(x, mostrar = true)
 
 @Composable
-private fun Avance(fraccion: Float, modifier: Modifier = Modifier, alerta: Boolean = false) =
-    Box(modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-        Box(
-            Modifier.fillMaxWidth(fraccion.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape)
-                .background(if (alerta) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface),
-        )
-    }
+private fun Avance(fraccion: Float, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) = BarraFina(fraccion, color, modifier)
 
 /** Control deslizante que salta de [paso] en [paso]. */
 @Composable
@@ -268,7 +271,7 @@ private fun GastoDiario() {
             if (quedan < 0) "Te pasaste por ${d(-quedan.toDouble())}" else "Te quedan ${d(quedan.toDouble())}", style = MaterialTheme.typography.titleLarge,
             color = if (quedan < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
-        Avance(gastado.toFloat() / total, alerta = quedan < 0)
+        Avance(gastado.toFloat() / total, color = colorLimite(gastado.toDouble() / total, quedan < 0))
         Detalle(if (quedan > 0) "Puedes gastar ${d(quedan / 10.0)} al día · quedan 10 días" else "Ya no queda para gastar · quedan 10 días")
     }
     Control("Gastaste ${d(gastado.toDouble())}", "Cuánto gastaste", gastado, 0..3600, 100) { gastado = it }

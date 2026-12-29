@@ -232,20 +232,21 @@ fun PantallaGrupos(
                     }
                 }
                 if (transf.isNotEmpty()) item { Seccion("Para quedar a mano") }
-                items(transf, key = { "q${it.de}>${it.a}" }) { t ->
-                    Tarjeta {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                if (transf.isNotEmpty()) item(key = "transferencias") { Tarjeta(margen = 0.dp) {
+                    transf.forEachIndexed { i, t ->
+                        if (i > 0) Linea(Modifier.padding(horizontal = 16.dp))
+                        Row(Modifier.padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     when { t.a == YO -> "${t.de} te paga"; t.de == YO -> "Le pagas a ${t.a}"; else -> "${t.de} le paga a ${t.a}" },
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(dineroSplit(t.monto), style = MaterialTheme.typography.titleMedium, color = if (t.a == YO) Ingreso else MaterialTheme.colorScheme.onSurface)
                             }
                             BotonTonal(if (t.de == YO) "Ya le pagué" else "Ya pagó", { pagando = t })
                         }
                     }
-                }
+                } }
                 val porPersona = cuentas(g, datos)
                 if (porPersona.any { it.gasto > 0 || it.pago > 0 }) {
                     item {
@@ -259,12 +260,13 @@ fun PantallaGrupos(
                     item { GraficaCadaQuien(porPersona) { personaViendo = it } }
                 }
                 item { if (gastos.isNotEmpty()) Seccion("Gastos") else Detalle("Todavía no hay gastos. Agrega el primero con el botón de abajo.") }
-                items(gastos, key = { "x${it.id}" }) { x ->
-                    val partes = datos.partesDe[x.id].orEmpty()
-                    val miParte = partes.firstOrNull { it.persona == YO }?.monto ?: 0.0
-                    val pago = x.tipo == Grupos.PAGO
-                    Column {
-                        Row(Modifier.fillMaxWidth().clickable { gastoAbierto = x }.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (gastos.isNotEmpty()) item(key = "gastos") { Tarjeta(margen = 0.dp) {
+                    gastos.forEachIndexed { i, x ->
+                        val partes = datos.partesDe[x.id].orEmpty()
+                        val miParte = partes.firstOrNull { it.persona == YO }?.monto ?: 0.0
+                        val pago = x.tipo == Grupos.PAGO
+                        if (i > 0) Linea(Modifier.padding(horizontal = 16.dp))
+                        Row(Modifier.fillMaxWidth().clickable { gastoAbierto = x }.padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     if (pago) textoPago(x.pago, partes.firstOrNull()?.persona ?: "") else x.concepto,
@@ -284,9 +286,8 @@ fun PantallaGrupos(
                                 if (!pago) Detalle(if (miParte > 0) "tu parte ${dineroSplit(miParte)}" else "no te toca")
                             }
                         }
-                        Linea()
                     }
-                }
+                } }
             }
         }
     }

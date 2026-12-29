@@ -106,8 +106,12 @@ fun ContenidoAlcanza(
                     Detalle(textoActualizado(r, ajuste))
                 }
                 Tarjeta(margen = 20.dp, espacio = 4.dp) { Principal(r) }
+                SiCompro(r, precioInicial)
 
-                Seccion("Lo que viene")
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Lo que viene", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    BotonTexto("+ Agregar", onAgregar)
+                }
                 Column {
                     if (r.pasos.isEmpty()) Detalle("No veo pagos ni depósitos hasta el ${corta(r.hasta)}.")
                     r.pasos.forEachIndexed { i, p ->
@@ -118,10 +122,7 @@ fun ContenidoAlcanza(
                 extras.filter { it.fecha > r.hasta }.forEach { x ->
                     Detalle("${x.nombre} es el ${corta(x.fecha)}: todavía no entra en la cuenta.", Modifier.clickable { onExtra(x) })
                 }
-                BotonBorde("Agregar algo que viene", onAgregar, Modifier.fillMaxWidth())
                 if (r.atrasado > 0) Detalle("No sumé ${dinero(r.atrasado)} que te deben de antes, por si no llegan.")
-
-                SiCompro(r, precioInicial)
             }
         }
     }

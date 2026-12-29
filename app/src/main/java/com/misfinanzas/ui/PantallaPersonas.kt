@@ -1,5 +1,7 @@
 package com.misfinanzas.ui
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.misfinanzas.Cobros
 import com.misfinanzas.Deudas
@@ -325,29 +328,33 @@ private fun LazyListScope.lista(
     }
     if (compartidos.isNotEmpty()) {
         item(key = "compartidos") { Seccion("Cobros compartidos") }
-        items(compartidos.entries.sortedBy { it.key }, key = { "con${it.key}" }) { (clave, l) ->
-            val activos = l.filter { it.activo }
-            val deben = perfiles.flatMap { it.debidos(ahora) }.filter { c -> l.any { it.id == c.acuerdoId } }
-            val faltan = activos.filter { a -> deben.any { it.acuerdoId == a.id } }.map { it.persona }
-            val tarde = deben.count { Cobros.atrasado(it, ahora) }
-            Tarjeta(onClick = { onConcepto(clave) }) {
-                Encabezado(
-                    l.first().concepto,
-                    "${activos.size} personas · " + if (faltan.isEmpty()) "Al corriente" else "Falta ${faltan.joinToString(", ")}",
-                    if (deben.isEmpty()) "—" else dinero(deben.sumOf { it.monto }), if (deben.isEmpty()) null else "por cobrar",
-                    colorMonto = if (deben.isEmpty()) Color.Unspecified else Ingreso, antes = { CirculoIcono(R.drawable.ic_people) },
-                )
-                if (tarde > 0) Text(
-                    if (tarde == 1) "1 pago atrasado" else "$tarde pagos atrasados", Modifier.padding(start = 56.dp, top = 4.dp),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error,
-                )
+        item(key = "compartidos-lista") { Tarjeta(margen = 0.dp) {
+            compartidos.entries.sortedBy { it.key }.forEachIndexed { i, (clave, l) ->
+                val activos = l.filter { it.activo }
+                val deben = perfiles.flatMap { it.debidos(ahora) }.filter { c -> l.any { it.id == c.acuerdoId } }
+                val faltan = activos.filter { a -> deben.any { it.acuerdoId == a.id } }.map { it.persona }
+                val tarde = deben.count { Cobros.atrasado(it, ahora) }
+                if (i > 0) Linea(Modifier.padding(horizontal = 16.dp))
+                Column(Modifier.fillMaxWidth().clickable { onConcepto(clave) }.padding(16.dp, 12.dp)) {
+                    Encabezado(
+                        l.first().concepto, "${activos.size} personas · " + if (faltan.isEmpty()) "Al corriente" else "Falta ${faltan.joinToString(", ")}",
+                        if (deben.isEmpty()) "—" else dinero(deben.sumOf { it.monto }), if (deben.isEmpty()) null else "por cobrar",
+                        colorMonto = if (deben.isEmpty()) Color.Unspecified else Ingreso, antes = { CirculoIcono(R.drawable.ic_people, 40.dp) },
+                    )
+                    if (tarde > 0) Row(Modifier.padding(start = 52.dp, top = 4.dp)) { Etiqueta(if (tarde == 1) "1 atrasado" else "$tarde atrasados", alerta = true) }
+                }
             }
-        }
+        } }
     }
     val activas = perfiles.filter { it.activa }
         .sortedWith(compareByDescending<Perfil> { abs(it.neto(ahora)) > 0.005 }.thenBy { it.nombre.lowercase() })
     if (activas.isNotEmpty()) item(key = "personas") { Seccion("Personas") }
-    items(activas, key = { "p${it.clave}" }) { p -> TarjetaPersona(p, ahora) { onAbrir(p) } }
+    if (activas.isNotEmpty()) item(key = "personas-lista") { Tarjeta(margen = 0.dp) {
+        activas.forEachIndexed { i, p ->
+            if (i > 0) Linea(Modifier.padding(horizontal = 16.dp))
+            FilaPersona(p, ahora) { onAbrir(p) }
+        }
+    } }
     val anteriores = perfiles.filter { !it.activa }.sortedBy { it.nombre.lowercase() }
     if (anteriores.isNotEmpty()) item(key = "anteriores") { Seccion("Ya sin pendientes") }
     items(anteriores, key = { "a${it.clave}" }) { p ->
@@ -373,37 +380,39 @@ private fun Cifra(etiqueta: String, monto: Double, color: Color, modifier: Modif
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TarjetaPersona(p: Perfil, ahora: Long, onClick: () -> Unit) {
+private fun FilaPersona(p: Perfil, ahora: Long, onClick: () -> Unit) {
     val neto = p.neto(ahora)
     val teDebe = p.teDebe(ahora)
     val leDebes = p.leDebes()
     val tarde = p.cobros.filter { Cobros.atrasado(it, ahora) }.minByOrNull { it.vence }
-    val conAlerta = tarde != null && neto > 0.005
-    // Qué tiene con esta persona: "Spotify · Compu 3 de 12 · Libreta"
-    val que = (p.acuerdos.filter { it.activo }.map { a ->
+    // Qué tiene con esta persona: "Spotify", "Compu 3 de 12", "Libreta"
+    val que = p.acuerdos.filter { it.activo }.map { a ->
         a.concepto.trim() + if (a.meses != null && a.meses > 1) " ${p.cobros.count { it.acuerdoId == a.id && it.pagado != null }} de ${a.meses}" else ""
-    }.distinct() + p.deudas.filter { it.activa }.map { d -> d.tarifa?.let { "Sesiones · ${dinero(it)} cada una" } ?: "Libreta" } +
-        p.grupos.filter { it.activo }.map { it.nombre }).joinToString(" · ")
-    Tarjeta(onClick = onClick) {
-        Encabezado(
-            p.nombre,
-            when {
-                teDebe > 0.005 && leDebes > 0.005 -> "Te debe ${dinero(teDebe)} · Le debes ${dinero(leDebes)}"
-                tarde != null -> "${p.acuerdos.firstOrNull { it.id == tarde.acuerdoId }?.concepto.orEmpty()} · Atrasado ${haceDias(diasTarde(tarde))}"
-                else -> que
-            },
-            if (abs(neto) > 0.005) dinero(abs(neto)) else "—",
-            when {
-                neto > 0.005 -> if (leDebes > 0.005) "te debe neto" else "te debe"
-                neto < -0.005 -> if (teDebe > 0.005) "le debes neto" else "le debes"
-                teDebe > 0.005 -> "a mano"
-                else -> "al corriente"
-            },
-            colorMonto = if (conAlerta) MaterialTheme.colorScheme.error else if (neto > 0.005) Ingreso else Color.Unspecified,
-            colorDetalle = if (tarde != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            antes = { Inicial(p.nombre) },
-        )
+    }.distinct() + p.deudas.filter { it.activa }.map { if (it.tarifa != null) "Sesiones" else "Libreta" } + p.grupos.filter { it.activo }.map { it.nombre }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp, 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Inicial(p.nombre, 40.dp)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Text(p.nombre, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (teDebe > 0.005 && leDebes > 0.005) Detalle("Te debe ${dinero(teDebe)} · Le debes ${dinero(leDebes)}")
+            if (que.isNotEmpty() || tarde != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (tarde != null) Etiqueta("Atrasado ${haceDias(diasTarde(tarde))}", alerta = true)
+                que.take(3).forEach { Etiqueta(it) }
+                if (que.size > 3) Etiqueta("+${que.size - 3}")
+            }
+        }
+        if (abs(neto) <= 0.005) Detalle(if (teDebe > 0.005) "A mano" else "Al corriente")
+        else Column(horizontalAlignment = Alignment.End) {
+            Text(
+                dinero(abs(neto)), style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                color = if (tarde != null && neto > 0) MaterialTheme.colorScheme.error else if (neto > 0) Ingreso else Color.Unspecified,
+            )
+            Detalle(if (neto > 0) "te debe" else "le debes")
+        }
     }
 }
 

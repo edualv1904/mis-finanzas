@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -38,6 +40,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -196,6 +199,47 @@ fun InsigniaBien(texto: String) = Insignia(texto, IngresoFondo, IngresoSobreFond
 
 @Composable
 fun InsigniaNeutra(texto: String) = Insignia(texto, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+
+/** Ya vas cerca del límite, pero todavía no te pasas. */
+@Composable
+fun InsigniaAviso(texto: String) = Insignia(texto, AmbarFondo, AmbarSobreFondo)
+
+/** Etiqueta chica bajo un título ("Tu parte $240", "3 de 12"). */
+@Composable
+fun Etiqueta(texto: String, alerta: Boolean = false) = Text(
+    texto,
+    Modifier.clip(RoundedCornerShape(6.dp))
+        .background(if (alerta) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer)
+        .padding(horizontal = 6.dp, vertical = 2.dp),
+    style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    color = if (alerta) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+)
+
+// ---------- Barras ----------
+
+/** Color de una barra con límite, o de su [texto]: ámbar desde el 80 % y rojo al pasarse. */
+@Composable
+fun colorLimite(fraccion: Double, pasado: Boolean, texto: Boolean = false): Color =
+    when { pasado -> Rojo; fraccion >= 0.8 -> if (texto) AmbarTexto else Ambar; else -> MaterialTheme.colorScheme.onSurface }
+
+/** La barra de siempre: seis puntos de alto, sin punto al final. */
+@Composable
+fun BarraFina(fraccion: Float, color: Color, modifier: Modifier = Modifier) = LinearProgressIndicator(
+    progress = { fraccion.coerceIn(0f, 1f) },
+    modifier = modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+    color = color, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, gapSize = 0.dp, drawStopIndicator = {},
+)
+
+/** Recuadro blanco dentro de una tarjeta gris: rótulo y cifra ("INGRESOS +$28,500"). */
+@Composable
+fun Cifra(rotulo: String, monto: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) =
+    Column(
+        modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 10.dp),
+        Arrangement.spacedBy(2.dp),
+    ) {
+        Rotulo(rotulo)
+        Text(monto, style = MaterialTheme.typography.titleMedium, color = color, maxLines = 1)
+    }
 
 /** Círculo gris con la inicial del nombre. */
 @Composable

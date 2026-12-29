@@ -24,7 +24,7 @@ Responder en español. Toda la documentación del proyecto está en README.md.
   texto. Wallet + banco por el mismo pago (mismo monto, ±10 min, mismo banco) se fusionan.
 - Fondo blanco, o modo oscuro si se activa en Más (no sigue al teléfono; los widgets siempre blancos). En
   pantallas usar los colores de `MaterialTheme`; los fijos, con `.legible()`. Sin emojis, iconos Material outlined como vector drawables en `res/drawable`.
-  El color solo significa algo: verde = ingreso, rojo = alerta. Logo de cada banco = icono de su app
+  El color solo significa algo: verde = ingreso, ámbar = del 80 % en adelante, rojo = se pasó o alerta (barras: `BarraFina` + `colorLimite`). Logo de cada banco = icono de su app
   instalada.
 - Pantallas nuevas: armarlas con las piezas de `ui/Componentes.kt` (`Formulario` a pantalla completa, `Tarjeta`, `BotonPrincipal`…).
 - `importar_estados.py` lee las reglas de categoría directo de `Categorias.kt`.

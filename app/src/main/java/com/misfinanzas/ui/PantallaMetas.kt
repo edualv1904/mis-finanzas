@@ -110,10 +110,11 @@ fun PantallaMetas(vm: FinanzasViewModel, onVolver: () -> Unit) {
 
 private fun mesTexto(m: YearMonth) = textoMes(m).replaceFirstChar { it.lowercase() }.replace(" ", " de ")
 
+/** Avanzar en una meta es bueno: la barra no usa el ámbar de los límites y se pone verde al completarla. */
 @Composable
-private fun Barra(fraccion: Float) = Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-    Box(Modifier.fillMaxWidth(fraccion).fillMaxHeight().clip(CircleShape).background(MaterialTheme.colorScheme.onSurface))
-}
+private fun Barra(e: Estado) = BarraFina(e.fraccion, if (e.completa) Ingreso else MaterialTheme.colorScheme.onSurface)
+
+private fun porciento(e: Estado) = "${if (e.completa) 100 else (e.fraccion * 100).toInt().coerceIn(0, 99)} %"
 
 private fun cuando(e: Estado) = when {
     e.completa -> if (e.meta.deudaId != null) "Ya terminaste de pagar" else "¡Ya lo juntaste!"
@@ -156,8 +157,12 @@ fun ListaMetas(estados: List<Estado>, onVolver: () -> Unit, onAbrir: (Estado) ->
                         Text(e.meta.nombre, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                         InsigniaNeutra(if (e.meta.deudaId != null) "Deuda" else "Ahorro")
                     }
-                    Text("Llevas ${dinero(e.llevas)} de ${dinero(e.total)}", style = MaterialTheme.typography.bodyMedium)
-                    Barra(e.fraccion)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(porciento(e), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                        Text(if (e.completa) "Completa" else "Faltan ${dinero(e.falta)}", style = MaterialTheme.typography.titleSmall)
+                    }
+                    Barra(e)
+                    Detalle("Llevas ${dinero(e.llevas)} de ${dinero(e.total)}")
                     Detalle(cuando(e))
                 }
             }
@@ -187,9 +192,9 @@ fun DetalleMeta(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(dinero(e.llevas), style = MaterialTheme.typography.displaySmall)
-                Barra(e.fraccion)
+                Barra(e)
                 Row {
-                    Detalle("de ${dinero(e.total)}", Modifier.weight(1f))
+                    Detalle("${porciento(e)} de ${dinero(e.total)}", Modifier.weight(1f))
                     Detalle(if (e.completa) "Completa" else "Faltan ${dinero(e.falta)}")
                 }
             }

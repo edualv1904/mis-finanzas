@@ -60,6 +60,7 @@ import com.misfinanzas.Ciclo
 import com.misfinanzas.Ciclos
 import com.misfinanzas.EstadosTarjeta
 import com.misfinanzas.FinanzasViewModel
+import com.misfinanzas.Lineas
 import com.misfinanzas.Meses
 import com.misfinanzas.Tipos
 import com.misfinanzas.data.TarjetaConfig
@@ -109,7 +110,7 @@ fun ContenidoTarjetas(
     // 0 = hoy; 1 = un corte atrás, etc.
     var atras by remember { mutableStateOf(0) }
     var montoBanco by remember { mutableStateOf<Pair<String, LocalDate>?>(null) }
-    remember { EstadosTarjeta.cargar(ctx) }
+    remember { EstadosTarjeta.cargar(ctx); Lineas.cargar(ctx) }
     var detalle by remember { mutableStateOf<String?>(null) }
     val enDetalle = tarjetas.firstOrNull { it.nombre == detalle }
     val nueva = { editando = TarjetaConfig(nombre = "", diaCorte = 1, diaLimite = 20) }
@@ -126,6 +127,7 @@ fun ContenidoTarjetas(
             primerDia = primerDia,
             onPagada = { pagada -> onGuardar(t.copy(pagadoCorte = if (pagada) ciclo.ultimoCorte.toEpochDay() else null)) },
             onMontoBanco = { corte -> montoBanco = t.nombre to corte },
+            linea = { porPagar -> Lineas.de(t.nombre)?.let { Lineas.Uso(Lineas.usado(t.nombre, porPagar, ciclo, movimientos, planes), it) } },
         )
     }
 
@@ -163,7 +165,10 @@ fun ContenidoTarjetas(
                             style = MaterialTheme.typography.titleMedium,
                         )
                         if (atras > 0) BotonTexto("Volver a hoy", { atras = 0 })
-                        else Detalle(if (tarjetas.size == 1) "1 tarjeta" else "${tarjetas.size} tarjetas")
+                        else {
+                            val deben = tarjetas.map { datosDe(it, 0).porPagar }.filter { it > 0.005 }
+                            Detalle(if (deben.isEmpty()) "Nada por pagar" else "Por pagar ${dinero(deben.sum())} en ${deben.size} ${if (deben.size == 1) "tarjeta" else "tarjetas"}")
+                        }
                     }
                     IconButton(onClick = { atras-- }, enabled = atras > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Corte siguiente") }
                 }
@@ -196,7 +201,13 @@ private class Vista(
     val primerDia: LocalDate?,
     val onPagada: (Boolean) -> Unit,
     val onMontoBanco: (LocalDate) -> Unit,
+    /** Línea usada según lo que falta del último corte; null si no has puesto el límite. */
+    linea: (Double) -> Lineas.Uso?,
 ) {
+    val pagada = t.pagadoCorte == ciclo.ultimoCorte.toEpochDay()
+    /** Lo que falta del último corte: lo del banco menos lo abonado o, sin él, las compras vistas. */
+    val porPagar = if (pagada) 0.0 else EstadosTarjeta.de(t.nombre, ciclo.ultimoCorte)?.falta ?: gastoCerrado
+    val uso = if (esHoy) linea(porPagar) else null
     // Si el periodo empezó antes del primer movimiento registrado, el monto está incompleto.
     val cerradoIncompleto = primerDia == null || ciclo.periodoCerrado.start < primerDia
     val cerradoSinDatos = primerDia == null || ciclo.periodoCerrado.endInclusive < primerDia
@@ -307,11 +318,11 @@ private fun TarjetaCredito(v: Vista, onAbrir: () -> Unit) {
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        BloqueCerrado(v)
+        if (v.esHoy && v.pagada) CortePagado(v) else BloqueCerrado(v)
         if (v.esHoy) Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                 Text("Periodo actual · ${rango(v.ciclo.periodoActual)}", style = MaterialTheme.typography.labelMedium)
-                Detalle("Corta ${cuandoFalta(Ciclos.diasEntre(v.hoy, v.ciclo.proximoCorte))} · se paga antes del ${corta(v.ciclo.limiteProximo)}")
+                Detalle("Corta ${cuandoFalta(Ciclos.diasEntre(v.hoy, v.ciclo.proximoCorte))} · se paga el ${corta(v.ciclo.limiteProximo)}")
                 if (v.actualIncompleto) Detalle("Solo lo registrado desde que instalaste la app")
             }
             Text(dinero(v.gastoActual), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
@@ -319,7 +330,32 @@ private fun TarjetaCredito(v: Vista, onAbrir: () -> Unit) {
             v, v.ciclo.proximoCorte, v.ciclo.periodoActual, v.ciclo.limiteProximo, v.gastoActual,
             sinDatos = v.actualIncompleto && v.gastoActual == 0.0, incompleto = v.actualIncompleto,
         )
+        v.uso?.let { LineaUsada(it) }
     }
+}
+
+/** Ya no hay nada que hacer con ese corte: un renglón basta. Deshacer y cambiar el monto quedan al abrir la tarjeta. */
+@Composable
+private fun CortePagado(v: Vista) {
+    val estado = EstadosTarjeta.de(v.t.nombre, v.ciclo.ultimoCorte)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text("Último corte · ${corta(v.ciclo.ultimoCorte)}", style = MaterialTheme.typography.labelMedium)
+            Detalle(when { estado != null -> dinero(estado.monto); v.cerradoSinDatos -> "Sin datos"; else -> "~${dinero(v.gastoCerrado)}" })
+        }
+        InsigniaBien("Pagada")
+    }
+}
+
+/** Cuánto de la línea de crédito está ocupado, contando completas las compras a meses. */
+@Composable
+private fun LineaUsada(u: Lineas.Uso) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Línea usada", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+        Text("${u.porciento} %", style = MaterialTheme.typography.labelLarge, color = colorLimite(u.fraccion, u.lleno, texto = true))
+    }
+    BarraFina(u.fraccion.toFloat(), colorLimite(u.fraccion, u.lleno))
+    Detalle(if (u.lleno) "Sin espacio en tu límite de ${dinero(u.limite)}" else "Quedan ${dinero(u.libre)} de ${dinero(u.limite)}")
 }
 
 /** Escribir lo que dice la app del banco para un corte: pago para no generar intereses y lo ya abonado. */
@@ -378,6 +414,7 @@ private fun DetalleTarjeta(v: Vista, movimientos: List<Transaccion>, planes: Lis
     Scaffold(topBar = { BarraVolver(t.nombre, onVolver) { BotonTexto("Editar tarjeta", onEditar) } }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item(key = "pago") { BloqueCerrado(v) }
+            v.uso?.let { u -> item(key = "linea") { Tarjeta { LineaUsada(u) } } }
             if (planes.isNotEmpty()) {
                 val porPagar = planes.sumOf { p -> p.mensualidades.filter { diaDe(it.fecha) >= v.hoy }.sumOf { it.monto } }
                 item(key = "meses") { Titulo("Meses sin intereses", "Por pagar de ${planes.size} ${if (planes.size == 1) "compra" else "compras"}", dinero(porPagar)) }
@@ -446,7 +483,10 @@ private fun FormularioTarjeta(
     onEliminar: () -> Unit,
     onCerrar: () -> Unit,
 ) {
+    val ctx = LocalContext.current
     val esNueva = inicial.nombre.isEmpty()
+    var linea by remember { mutableStateOf(Lineas.de(inicial.nombre)?.let { "%.2f".format(Locale.US, it).removeSuffix(".00") } ?: "") }
+    val lineaOk = linea.isBlank() || linea.toDoubleOrNull() != null
     var nombre by remember { mutableStateOf(inicial.nombre) }
     var corte by remember { mutableStateOf(inicial.diaCorte.toString()) }
     var limite by remember { mutableStateOf(inicial.diaLimite.toString()) }
@@ -458,11 +498,12 @@ private fun FormularioTarjeta(
     val colorNuevo = color(hex)
     val hexValido = hex.isBlank() || colorNuevo != null
     fun dia(txt: String) = txt.toIntOrNull()?.takeIf { it in 1..31 }
-    val valido = nombre.isNotBlank() && dia(corte) != null && dia(limite) != null && (aviso.toIntOrNull() ?: -1) in 0..30 && hexValido
+    val valido = nombre.isNotBlank() && dia(corte) != null && dia(limite) != null && (aviso.toIntOrNull() ?: -1) in 0..30 && hexValido && lineaOk
 
     Formulario(
         if (esNueva) "Nueva tarjeta" else "Editar ${inicial.nombre}", onCerrar, habilitado = valido,
         onGuardar = {
+            Lineas.guardar(ctx, nombre.trim(), linea.toDoubleOrNull())
             onGuardar(inicial.copy(nombre = nombre.trim(), diaCorte = dia(corte)!!, diaLimite = dia(limite)!!, avisarDiasAntes = aviso.toInt(), color = colorNuevo))
         },
     ) {
@@ -476,6 +517,9 @@ private fun FormularioTarjeta(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CampoNumero("Avisarme días antes", aviso, error = (aviso.toIntOrNull() ?: -1) !in 0..30) { aviso = it }
             Detalle("0 = no avisar")
+        }
+        Campo("Límite de crédito (opcional)", ayuda = "Viene en la app del banco. Con él te digo cuánto llevas usado.") {
+            CampoMonto(linea, { linea = it }, Modifier.fillMaxWidth(), error = !lineaOk)
         }
         Campo("Color") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -494,7 +538,7 @@ private fun FormularioTarjeta(
         }
         if (!esNueva) BotonTexto("Eliminar tarjeta", { borrando = true }, peligro = true)
     }
-    if (borrando) Confirmar("¿Eliminar ${inicial.nombre}?", "Se quitan sus fechas y avisos. Tus movimientos no se borran.", "Eliminar", onEliminar) { borrando = false }
+    if (borrando) Confirmar("¿Eliminar ${inicial.nombre}?", "Se quitan sus fechas y avisos. Tus movimientos no se borran.", "Eliminar", { Lineas.guardar(ctx, inicial.nombre, null); onEliminar() }) { borrando = false }
 }
 
 /** Desde Android 13 hay que pedir permiso para mostrar los recordatorios de pago. */
