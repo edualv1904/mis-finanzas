@@ -97,7 +97,7 @@ object Presupuesto {
     fun grupoDe(t: Transaccion): Grupo = when {
         suscripcion.containsMatchIn(t.comercio.uppercase()) && t.categoria != Categorias.APPS -> Grupo.FIJOS
         else -> when (t.categoria) {
-            "Súper" -> Grupo.SUPER
+            "Súper", Categorias.TIENDITAS -> Grupo.SUPER
             "Comida" -> Grupo.COMIDA
             "Gasolina", "Transporte" -> Grupo.TRANSPORTE
             "Servicios" -> Grupo.FIJOS

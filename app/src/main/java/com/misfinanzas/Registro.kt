@@ -279,6 +279,14 @@ object Registro {
                 require(categoria in Categorias.todas) { "no existe la categoría $categoria" }
                 dao.cambiarCategoria(listOf(c.getLong("id")), categoria)
             }
+            // {"comercio": "...", "categoria": "Tienditas"}: lo que se recuerda para los siguientes pagos ahí, como al elegirla en la app.
+            val comercios = datos.optJSONArray("comercios")
+            for (i in 0 until (comercios?.length() ?: 0)) {
+                val c = comercios!!.getJSONObject(i)
+                val categoria = c.getString("categoria")
+                require(categoria in Categorias.todas) { "no existe la categoría $categoria" }
+                dao.guardarCategoria(CategoriaComercio(c.getString("comercio"), categoria))
+            }
             // Arreglos preparados en la PC: {"conservar": id, "quitar": id}
             val duplicados = datos.optJSONArray("duplicados")
             for (i in 0 until (duplicados?.length() ?: 0)) {

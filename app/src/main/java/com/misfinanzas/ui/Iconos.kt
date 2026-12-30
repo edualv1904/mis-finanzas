@@ -24,6 +24,7 @@ object Iconos {
     private val porCategoria = mapOf(
         "Comida" to Estilo(R.drawable.ic_restaurant, Color(0xFFD97706)),
         "Súper" to Estilo(R.drawable.ic_shopping_cart, Color(0xFF0E8F9C)),
+        Categorias.TIENDITAS to Estilo(R.drawable.ic_store, Color(0xFF8D5524)),
         "Transporte" to Estilo(R.drawable.ic_directions_car, Color(0xFF3B5BDB)),
         "Gasolina" to Estilo(R.drawable.ic_local_gas_station, Color(0xFFD9480F)),
         "Entretenimiento" to Estilo(R.drawable.ic_movie, Color(0xFF7C3AED)),

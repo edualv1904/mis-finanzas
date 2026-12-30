@@ -3,6 +3,7 @@ package com.misfinanzas
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.misfinanzas.data.CategoriaComercio
 import com.misfinanzas.data.Acuerdo
 import com.misfinanzas.data.Cobro
 import com.misfinanzas.data.FinanzasDb
@@ -208,6 +209,14 @@ class RegistroTest {
         assertEquals(200.0 + 119.5, gastado(), 0.001)
         assertEquals(2100.0, dao.porId(c.id)!!.monto, 0.001)
         assertEquals(Tipos.TRANSFERENCIA, dao.porClave("estado|x")!!.tipo)
+    }
+
+    @Test
+    fun elArchivoCambiaLaCategoriaRecordada() = runBlocking {
+        dao.guardarCategoria(CategoriaComercio("TIENDA LUNA", "Compras"))
+        importar("""{"comercios":[{"comercio":"TIENDA LUNA","categoria":"Tienditas"}]}""")
+        Registro.importarArchivo(ctx)
+        assertEquals("Tienditas", dao.categoriaDe("TIENDA LUNA"))
     }
 
     @Test

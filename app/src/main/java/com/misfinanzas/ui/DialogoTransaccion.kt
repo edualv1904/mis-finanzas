@@ -160,7 +160,7 @@ fun DialogoTransaccion(
         }
         Campo("Categoría") {
             // Las primeras y la elegida; "Ver todas" muestra el resto.
-            val cortas = Categorias.todas.take(7)
+            val cortas = Categorias.todas.take(8)
             val visibles = if (todasCategorias) Categorias.todas else (cortas + categoria).distinct()
             Fichas {
                 visibles.forEach { c -> Ficha(c, categoria == c, { categoria = c }, icono = Iconos.de(c).icono) }

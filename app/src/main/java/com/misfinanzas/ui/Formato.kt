@@ -12,6 +12,7 @@ import java.util.Locale
 private val mx = Locale("es", "MX")
 private val moneda = NumberFormat.getCurrencyInstance(mx)
 private val fmtDia = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", mx)
+private val fmtDiaCorto = DateTimeFormatter.ofPattern("EEEE d", mx)
 private val fmtHora = DateTimeFormatter.ofPattern("HH:mm", mx)
 private val fmtMes = DateTimeFormatter.ofPattern("MMMM yyyy", mx)
 
@@ -40,6 +41,13 @@ fun textoDia(d: LocalDate): String = when (d) {
     LocalDate.now() -> "Hoy"
     LocalDate.now().minusDays(1) -> "Ayer"
     else -> d.format(fmtDia).replaceFirstChar { it.uppercase() }
+}
+
+/** Sin el mes, cuando ya se ve cuál es: "Hoy", "Ayer" o "Sábado 12". */
+fun textoDiaCorto(d: LocalDate, hoy: LocalDate = LocalDate.now()): String = when (d) {
+    hoy -> "Hoy"
+    hoy.minusDays(1) -> "Ayer"
+    else -> d.format(fmtDiaCorto).replaceFirstChar { it.uppercase() }
 }
 
 fun hora(millis: Long): String = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(fmtHora)

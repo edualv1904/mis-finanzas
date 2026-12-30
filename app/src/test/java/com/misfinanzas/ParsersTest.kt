@@ -247,8 +247,8 @@ class ParsersTest {
             "CARLS JR CENTRO" to "Comida",
             "STARBUCKS COFFEE" to "Comida",
             "CLIP MX*GAS SERVICIO T" to "Gasolina",
-            "OXXO CENTRO" to "Súper",
-            "7 ELEVEN T1234" to "Súper",
+            "OXXO CENTRO" to "Tienditas",
+            "7 ELEVEN T1234" to "Tienditas",
             "CHOPO 1234 HEB CENTRO" to "Salud",
             "FARMACIA GUADALAJARA" to "Salud",
             "F AHORRO SUC 12" to "Salud",
@@ -273,7 +273,7 @@ class ParsersTest {
             "SUPERBOLETOSMEX COM" to "Entretenimiento",
             "OXXO GAS" to "Gasolina",
             "CAFE AEROGAS" to "Comida",
-            "7ELEVEN T1234" to "Súper",
+            "7ELEVEN T1234" to "Tienditas",
             "SERV ARCO CENTRO" to "Gasolina",
             "CLIP MX*REST LUNA" to "Comida",
             "MC DONALD S CENTRO" to "Comida",
@@ -300,7 +300,7 @@ class ParsersTest {
     @Test
     fun palabrasQueCaianEnOtraCategoria() {
         mapOf(
-            "SAMSUNG STORE" to "Otros", "T-MOBILE" to "Otros", "EL AGUACATE" to "Otros", "OXXO SAN PABLO" to "Súper", "OFFICE MAX" to "Otros", "TALLER ZARAGOZA" to "Otros",
+            "SAMSUNG STORE" to "Otros", "T-MOBILE" to "Otros", "EL AGUACATE" to "Otros", "OXXO SAN PABLO" to "Tienditas", "OFFICE MAX" to "Otros", "TALLER ZARAGOZA" to "Otros",
             "SAMS CLUB" to "Súper", "MOBIL 123" to "Gasolina", "AGUA Y DRENAJE" to "Servicios", "FARMACIA SAN PABLO" to "Salud", "ZARA CENTRO" to "Compras", "HBO MAX" to "Entretenimiento",
             "COMISION FEDERAL DE ELECTRICIDAD" to "Servicios",
         ).forEach { (c, esperada) -> assertEquals(c, esperada, Categorias.adivinar(c)) }

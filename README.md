@@ -29,6 +29,7 @@ No está en la Play Store; se instala con ADB.
   te queda, contando completas las compras a meses. Ámbar desde el 80 %, roja al llenarse.
 - Mapa de gastos: cada compra en persona guarda dónde estabas al pagar (una sola lectura de ubicación,
   no te sigue). Las compras en línea y suscripciones no se ubican. También puedes poner el lugar a mano.
+  Abre en todo el mes; con el calendario eliges un día y salen solo sus compras, numeradas y con hora.
 - Widget con lo gastado esta semana y hoy, y captura rápida de gastos a mano.
 - Respaldo semanal a tu Google Drive: cada sábado, solo en el WiFi de casa, sube una copia de la base a la
   carpeta "Respaldos Mis Finanzas", con tus ajustes incluidos. Conserva los últimos 8 y uno por mes (hasta 12). Si
@@ -168,7 +169,7 @@ No hace falta copiar ningún ID a la app: Google la reconoce por el paquete y la
 - **Apodo de tarjeta en Wallet**: si en Google Wallet le pusiste un nombre a una tarjeta, agrégalo en
   `Tarjetas.canonica` de `Parsers.kt` para que se agrupe con el banco correcto.
 - **Categorías**: agrega en `Categorias.kt` los comercios que uses seguido. El orden importa (por ejemplo,
-  "OXXO GAS" debe ir a Gasolina antes de que "OXXO" lo mande a Súper).
+  "OXXO GAS" debe ir a Gasolina antes de que "OXXO" lo mande a Tienditas).
 - **Otro banco**: escribe un `object` nuevo que implemente `FuenteNotificacion` en `Parsers.kt`, agrégalo a
   `Fuentes.todas`, su paquete a `<queries>` en `AndroidManifest.xml`, y una prueba en `ParsersTest.kt`.
   Las que juntes en "Notificaciones por revisar" sirven de ejemplo para escribirlo.
