@@ -51,6 +51,7 @@ import com.misfinanzas.Deudas
 import com.misfinanzas.Personas
 import com.misfinanzas.Personas.Perfil
 import com.misfinanzas.R
+import com.misfinanzas.SmsCobros
 import com.misfinanzas.data.Acuerdo
 import com.misfinanzas.data.Cobro
 import com.misfinanzas.data.Deuda
@@ -112,6 +113,7 @@ private sealed interface Encima {
     data class Anotar(val d: Deuda, val abono: Boolean) : Encima
     data class Renglon(val m: DeudaMov) : Encima
     data class Renombrar(val p: Perfil) : Encima
+    data class Sms(val p: Perfil) : Encima
 }
 
 /**
@@ -151,7 +153,7 @@ fun PantallaPersonas(
 
     var noSonPago by remember { mutableStateOf(Cobros.descartados(ctx)) }
     var noSonAbono by remember { mutableStateOf(Deudas.descartadas(ctx)) }
-    val depositos = Cobros.depositos(cobros.filter { it.pagado == null }, ingresos, noSonPago + cobros.mapNotNull { it.abonoId }) { porId[it.acuerdoId]?.concepto }
+    val depositos = Cobros.depositos(cobros.filter { it.pagado == null }, ingresos, noSonPago + cobros.mapNotNull { it.abonoId }, { porId[it.acuerdoId]?.persona }) { porId[it.acuerdoId]?.concepto }
     val ligadas = noSonAbono + movs.mapNotNull { it.transaccionId }
     val abonosDe = { d: Deuda, suyos: List<DeudaMov> -> Deudas.posiblesAbonos(d, Deudas.saldo(suyos.filter { it.deudaId == d.id }), salidas, ligadas) }
 
@@ -245,7 +247,7 @@ fun PantallaPersonas(
             cerrar()
         }, onCerrar = cerrar)
         is Encima.EditarTodos -> FormularioMeDebe(e.lista.first(), grupo = e.lista, onGuardar = { d ->
-            e.lista.forEach { acciones.editarAcuerdo(it.copy(concepto = d.concepto, monto = d.monto, dia = d.dia, meses = d.meses)) }
+            e.lista.forEach { acciones.editarAcuerdo(it.con(d, e.lista.first())) }
             conceptoAbierto = claveConcepto(d.concepto)
             cerrar()
         }, onCerrar = cerrar)
@@ -270,6 +272,7 @@ fun PantallaPersonas(
             e.d, Deudas.saldo(movs.filter { it.deudaId == e.d.id }), e.abono, onGuardar = { acciones.anotar(it); cerrar() }, onCerrar = cerrar,
         )
         is Encima.Renglon -> DialogoRenglon(e.m, acciones.editarMov, acciones.borrarMov, cerrar)
+        is Encima.Sms -> FormularioSms(e.p, onCerrar = cerrar)
         is Encima.Renombrar -> DialogoNombre(e.p, perfiles, onGuardar = { nuevo ->
             acciones.renombrar(e.p, nuevo)
             onAbrir(Personas.clave(nuevo))
@@ -436,7 +439,9 @@ private fun Vacia(onMeDebe: () -> Unit, onLeDebo: () -> Unit) {
 /** Llegó un depósito: de quién es (uno, o varios a la vez) o "No es esto". */
 @Composable
 private fun TarjetaDeposito(d: Cobros.Deposito, porId: Map<Long, Acuerdo>, onConfirmar: (List<Cobro>) -> Unit, onNo: () -> Unit) {
-    var elegidos by remember(d.t.id, d.candidatos.map { it.id }) { mutableStateOf(if (!d.varios && d.candidatos.size == 1) setOf(d.candidatos[0].id) else emptySet()) }
+    var elegidos by remember(d.t.id, d.candidatos.map { it.id }) { mutableStateOf(if (!d.varios && d.candidatos.size == 1) setOf(d.candidatos[0].id) else if (Cobros.cubreVarios(d.t.monto, d.candidatos)) d.candidatos.map { it.id }.toSet() else emptySet()) }
+    // Varias cosas de una sola persona, no varias personas de un cobro.
+    val deUno = d.varios && d.candidatos.map { Personas.clave(porId[it.acuerdoId]?.persona.orEmpty()) }.distinct().size == 1
     val seleccion = d.candidatos.filter { it.id in elegidos }
     val primero = d.candidatos.first()
     val a = porId[primero.acuerdoId]
@@ -446,6 +451,7 @@ private fun TarjetaDeposito(d: Cobros.Deposito, porId: Map<Long, Acuerdo>, onCon
         Text(
             when {
                 uno -> "¿Es el pago de ${a?.persona} por ${a?.concepto} (${etiquetaCobro(primero, a)})?"
+                deUno -> "Puede cubrir varias cosas de ${a?.persona}. Marca cuáles te pagó:"
                 d.varios -> "Puede cubrir a varios de ${a?.concepto}. Marca quiénes te pagaron:"
                 else -> "¿De quién es?"
             },
@@ -462,7 +468,7 @@ private fun TarjetaDeposito(d: Cobros.Deposito, porId: Map<Long, Acuerdo>, onCon
                 ) {
                     if (d.varios) Checkbox(c.id in elegidos, null) else androidx.compose.material3.RadioButton(c.id in elegidos, null)
                     Text(
-                        (suyo?.persona ?: "—") + if (d.varios) "" else " · ${suyo?.concepto}" + (if (suyo?.meses != null && suyo.meses > 1) " ${c.numero} de ${suyo.meses}" else ""),
+                        (if (deUno) suyo?.concepto.orEmpty() else suyo?.persona ?: "—") + if (d.varios && !deUno) "" else (if (deUno) "" else " · ${suyo?.concepto}") + (if (suyo?.meses != null && suyo.meses > 1) " ${c.numero} de ${suyo.meses}" else ""),
                         Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(dinero(c.monto), style = MaterialTheme.typography.bodyMedium)
@@ -474,7 +480,7 @@ private fun TarjetaDeposito(d: Cobros.Deposito, porId: Map<Long, Acuerdo>, onCon
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BotonPrincipal(
-                if (d.varios && seleccion.size >= 2) "Confirmar a ${seleccion.size}" else "Confirmar pago", { onConfirmar(seleccion) }, Modifier.weight(1f),
+                if (d.varios && seleccion.size >= 2) if (deUno) "Confirmar ${seleccion.size} pagos" else "Confirmar a ${seleccion.size}" else "Confirmar pago", { onConfirmar(seleccion) }, Modifier.weight(1f),
                 habilitado = if (d.varios) Cobros.cubreVarios(d.t.monto, seleccion) else seleccion.size == 1,
             )
             BotonBorde("No es esto", onNo)
@@ -597,6 +603,11 @@ private fun LazyListScope.perfilDe(
                 if (compartido(a)) BotonBorde("Ver cobro", { onConcepto(a) }) else BotonBorde("Editar", { onEncima(Encima.EditarAcuerdo(a)) })
             }
         }
+    }
+
+    if (porRecordar(p).isNotEmpty() || p.clave in SmsCobros.personas) {
+        item(key = "sms") { Seccion("Recordatorio por SMS") }
+        item(key = "sms-tarjeta") { TarjetaSms(p) { onEncima(Encima.Sms(p)) } }
     }
 
     val saldos = p.deudas.associate { d -> d.id to Deudas.saldo(p.movs.filter { it.deudaId == d.id }) }

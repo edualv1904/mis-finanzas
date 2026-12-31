@@ -56,6 +56,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.misfinanzas.R
 import com.misfinanzas.Ajustes
+import com.misfinanzas.AvisoPago
 import com.misfinanzas.Ciclo
 import com.misfinanzas.Ciclos
 import com.misfinanzas.EstadosTarjeta
@@ -91,12 +92,14 @@ fun PantallaTarjetas(vm: FinanzasViewModel) {
     val primeraFecha by vm.primeraFecha.collectAsStateWithLifecycle()
     val planes by vm.meses.collectAsStateWithLifecycle()
     PedirPermisoNotificaciones()
-    ContenidoTarjetas(tarjetas, movimientos, planes, primeraFecha?.let(::diaDe), { vm.guardarTarjeta(it) }, { vm.eliminarTarjeta(it) })
+    val hoy by vm.hoy.collectAsStateWithLifecycle()
+    ContenidoTarjetas(hoy, tarjetas, movimientos, planes, primeraFecha?.let(::diaDe), { vm.guardarTarjeta(it) }, { vm.eliminarTarjeta(it) })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContenidoTarjetas(
+    hoy: LocalDate,
     tarjetas: List<TarjetaConfig>,
     movimientos: List<Transaccion>,
     planes: List<Meses.Plan>,
@@ -105,7 +108,6 @@ fun ContenidoTarjetas(
     onEliminar: (TarjetaConfig) -> Unit,
 ) {
     val ctx = LocalContext.current
-    val hoy = LocalDate.now()
     var editando by remember { mutableStateOf<TarjetaConfig?>(null) }
     // 0 = hoy; 1 = un corte atrás, etc.
     var atras by remember { mutableStateOf(0) }
@@ -225,8 +227,8 @@ private fun BloqueCorte(v: Vista, corte: LocalDate, dias: ClosedRange<LocalDate>
     val tocaPagar = v.esHoy && corte == v.ciclo.ultimoCorte
     val pagada = v.t.pagadoCorte == corte.toEpochDay()
     val faltan = Ciclos.diasEntre(v.hoy, limite)
-    val urge = tocaPagar && !pagada && faltan in 0..maxOf(v.t.avisarDiasAntes, 0).toLong()
     val estado = EstadosTarjeta.de(v.t.nombre, corte)
+    val urge = tocaPagar && !pagada && AvisoPago.urge(faltan, v.t.avisarDiasAntes, estado?.falta ?: gasto)
     val suave = if (urge) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
 
     Tarjeta(color = if (urge) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer, margen = 14.dp, espacio = 8.dp) {
@@ -258,7 +260,7 @@ private fun BloqueCorte(v: Vista, corte: LocalDate, dias: ClosedRange<LocalDate>
         if (!(tocaPagar && pagada)) Text(
             when {
                 !tocaPagar -> "Se pagaba antes del ${corta(limite)}"
-                faltan < 0 -> "Vencía el ${corta(limite)}"
+                faltan < 0 -> "Venció el ${corta(limite)} · si ya la pagaste, márcala"
                 else -> "Pagar antes del ${corta(limite)} · ${cuandoFalta(faltan)}"
             },
             style = if (urge) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium,
@@ -269,11 +271,12 @@ private fun BloqueCorte(v: Vista, corte: LocalDate, dias: ClosedRange<LocalDate>
         val poner = { v.onMontoBanco(corte) }
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
-                tocaPagar && pagada && faltan >= 0 -> {
+                tocaPagar && pagada -> {
                     BotonBorde("Deshacer", { v.onPagada(false) }, Modifier.weight(1f))
                     BotonBorde(if (estado != null) "Cambiar monto" else "Poner monto", poner, Modifier.weight(1f))
                 }
-                tocaPagar && faltan >= 0 -> if (estado != null) {
+                // También vencida: si no, quedaría pendiente hasta el siguiente corte aunque ya la hayas pagado.
+                tocaPagar -> if (estado != null) {
                     BotonPrincipal("Ya la pagué", { v.onPagada(true) }, Modifier.weight(1f))
                     BotonBorde("Cambiar monto", poner, Modifier.weight(1f))
                 } else {
@@ -319,16 +322,22 @@ private fun TarjetaCredito(v: Vista, onAbrir: () -> Unit) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (v.esHoy && v.pagada) CortePagado(v) else BloqueCerrado(v)
+        val delBanco = EstadosTarjeta.de(t.nombre, v.ciclo.proximoCorte)
         if (v.esHoy) Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                 Text("Periodo actual · ${rango(v.ciclo.periodoActual)}", style = MaterialTheme.typography.labelMedium)
                 Detalle("Corta ${cuandoFalta(Ciclos.diasEntre(v.hoy, v.ciclo.proximoCorte))} · se paga el ${corta(v.ciclo.limiteProximo)}")
                 if (v.actualIncompleto) Detalle("Solo lo registrado desde que instalaste la app")
             }
-            Text(dinero(v.gastoActual), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
+            Text(dinero(delBanco?.falta ?: v.gastoActual), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
         } else BloqueCorte(
             v, v.ciclo.proximoCorte, v.ciclo.periodoActual, v.ciclo.limiteProximo, v.gastoActual,
             sinDatos = v.actualIncompleto && v.gastoActual == 0.0, incompleto = v.actualIncompleto,
+        )
+        // Nu avisa de su estado el mismo día del corte, cuando para la app el periodo sigue abierto.
+        if (v.esHoy && v.hoy == v.ciclo.proximoCorte) BotonBorde(
+            if (delBanco != null) "Cambiar monto del corte de hoy" else "Poner monto del corte de hoy",
+            { v.onMontoBanco(v.ciclo.proximoCorte) }, Modifier.fillMaxWidth(),
         )
         v.uso?.let { LineaUsada(it) }
     }

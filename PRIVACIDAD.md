@@ -1,6 +1,6 @@
 # Política de privacidad de Mis Finanzas
 
-Última actualización: 27 de diciembre de 2026
+Última actualización: 31 de diciembre de 2026
 
 Mis Finanzas es una app Android de uso personal para llevar el registro de tus gastos. No tiene servidor
 propio, no tiene anuncios y no vende ni comparte datos con nadie.
@@ -12,7 +12,17 @@ propio, no tiene anuncios y no vende ni comparte datos con nadie.
 - **Ubicación** (opcional): al pagar en persona guarda dónde estabas, para mostrar tus gastos en un mapa.
   Se guarda en el teléfono. Para dibujar el mapa y escribir la dirección se usan los servicios de
   Google Maps del propio teléfono.
+- **Recordatorios por SMS** (opcional, apagado de inicio y por persona): para cobrarle a quien te debe, guardas su
+  teléfono y, si quieres, tu CLABE. Se quedan en el teléfono y en tu respaldo de Drive. Ver abajo.
 - **Nombre de tu red WiFi** (opcional): solo para saber si estás en casa antes de hacer el respaldo.
+
+## Recordatorios por SMS (opcional)
+
+Si lo activas para una persona, tu teléfono le manda un SMS desde tu propia línea el día que le toca pagar y cada semana,
+hasta 4 por pago. El mensaje lleva cómo le dices, lo que te debe y, si lo dejas activado, tu CLABE: quien lo recibe y las
+compañías de teléfono pueden verlo. Usa el permiso `SEND_SMS`, que solo permite mandar: la app no lee tus mensajes.
+Para tomar un teléfono de tus contactos se abre la lista de Android y la app recibe solo el que elijas. Se apaga en el
+perfil de cada persona, y el permiso se quita en los Ajustes del teléfono.
 
 ## Respaldo en Google Drive (opcional)
 
@@ -46,7 +56,7 @@ Copia de seguridad); la app no recibe ni ve esa copia.
 
 - No envía tus datos a ningún servidor del autor ni de terceros.
 - No usa analítica, publicidad ni rastreo.
-- No comparte información con nadie.
+- No comparte información con nadie, salvo los SMS de cobro que tú actives.
 
 ## Borrar tus datos
 

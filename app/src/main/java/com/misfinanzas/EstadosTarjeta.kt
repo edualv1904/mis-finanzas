@@ -49,5 +49,22 @@ object EstadosTarjeta {
         }
     }
 
+    /** Cambió el día de corte: lo guardado por corte (montos y avisos ya dados) pasa al corte equivalente. */
+    fun recorrer(ctx: Context, tarjeta: String, mover: (LocalDate) -> LocalDate) {
+        for (archivo in listOf(ARCHIVO, "avisos_pago")) {
+            val p = ctx.getSharedPreferences(archivo, Context.MODE_PRIVATE)
+            val suyos = p.all.filterKeys { it.removePrefix("estado|").startsWith("$tarjeta|") }
+            val e = p.edit()
+            suyos.keys.forEach { e.remove(it) }
+            for ((k, v) in suyos) {
+                val corte = k.substringAfterLast('|').toLongOrNull()?.let(LocalDate::ofEpochDay) ?: continue
+                val nueva = "${k.substringBeforeLast('|')}|${mover(corte).toEpochDay()}"
+                when (v) { is String -> e.putString(nueva, v); is Int -> e.putInt(nueva, v); is Boolean -> e.putBoolean(nueva, v) }
+            }
+            e.commit()
+        }
+        cargar(ctx, deNuevo = true)
+    }
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(ARCHIVO, Context.MODE_PRIVATE)
 }

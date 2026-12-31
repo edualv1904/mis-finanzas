@@ -4,6 +4,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.misfinanzas.data.FinanzasDb
+import com.misfinanzas.data.Grupo
+import com.misfinanzas.data.GrupoGasto
 import com.misfinanzas.data.Transaccion
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -114,5 +116,55 @@ class RestaurarTest {
         assertTrue(Respaldo.tocaAvisar(ultimo = 0, avisado = 0, ahora = 14 * dia))
         assertFalse(Respaldo.tocaAvisar(ultimo = 0, avisado = 14 * dia, ahora = 20 * dia))
         assertTrue(Respaldo.tocaAvisar(ultimo = 0, avisado = 14 * dia, ahora = 21 * dia))
+    }
+
+    /** Un Drive en memoria: id → contenido. */
+    private class DriveFalso : Drive("") {
+        val archivos = mutableMapOf<String, ByteArray>()
+        val papelera = mutableSetOf<String>()
+        var sinRed = false
+        private var n = 0
+        override fun existe(id: String) = true
+        override fun crearCarpeta(nombre: String, dentroDe: String?) = "c${++n}"
+        override fun subir(nombre: String, carpeta: String, archivo: File, tipo: String, movs: Int?) = "a${++n}".also { archivos[it] = archivo.readBytes() }
+        override fun renombrar(id: String, nombre: String) = Unit
+        override fun aPapelera(id: String) { papelera += id }
+        override fun borrar(id: String) { archivos.remove(id) }
+        override fun bajar(id: String, destino: File) {
+            if (sinRed) { destino.writeText("a medias"); throw java.io.IOException("se cortó") }
+            destino.writeBytes(archivos[id] ?: throw HttpError(404, ""))
+        }
+    }
+
+    @Test
+    fun lasFotosQueNoBajaronNoSeBorranDeDrive() = runBlocking {
+        val dao = FinanzasDb.get(ctx).dao()
+        val g = dao.insertarGrupo(Grupo(nombre = "Viaje"))
+        Grupos.guardarGasto(ctx, GrupoGasto(grupoId = g, fecha = 1L, concepto = "Cena", monto = 90.0, pago = Grupos.YO, tipo = Grupos.GASTO), mapOf(Grupos.YO to 90.0))
+        val gasto = dao.grupoGastosTodos().single().id
+        val fotos = (1..2).map { File(Tickets.carpetaGrupo(ctx, g).apply { mkdirs() }, "gasto-$gasto-$it.jpg").apply { writeText("foto $it") } }
+        val drive = DriveFalso()
+        Respaldo.sincronizarSplits(ctx, drive, "raiz")
+        val copia = Respaldo.copiaParaPruebas(ctx, File(ctx.cacheDir, "fotos.db"))
+
+        fotos.forEach { it.delete() }
+        Respaldo.prepararArchivo(ctx, copia)
+        Respaldo.restaurar(ctx, token = null)
+        drive.sinRed = true
+        Respaldo.sincronizarSplits(ctx, drive, "raiz")
+        assertEquals("siguen en Drive", emptySet<String>(), drive.papelera)
+        assertFalse("ninguna a medias", fotos.any { it.exists() })
+
+        drive.sinRed = false
+        val subidas = drive.archivos.size
+        Respaldo.sincronizarSplits(ctx, drive, "raiz")
+        assertEquals(listOf("foto 1", "foto 2"), fotos.map { it.readText() })
+        assertEquals("no se vuelven a subir", 2, drive.archivos.values.count { String(it).startsWith("foto") })
+        assertTrue(drive.archivos.size <= subidas + 1)
+
+        // La que sí quitaste se va, pero a la papelera.
+        fotos[1].delete()
+        Respaldo.sincronizarSplits(ctx, drive, "raiz")
+        assertEquals(1, drive.papelera.size)
     }
 }

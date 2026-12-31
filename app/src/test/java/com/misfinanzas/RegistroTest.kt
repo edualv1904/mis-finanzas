@@ -11,6 +11,7 @@ import com.misfinanzas.data.Grupo
 import com.misfinanzas.data.GrupoGasto
 import com.misfinanzas.data.GrupoMiembro
 import com.misfinanzas.data.NotificacionCruda
+import com.misfinanzas.data.TarjetaConfig
 import com.misfinanzas.data.Transaccion
 import com.misfinanzas.data.TransaccionDao
 import kotlinx.coroutines.runBlocking
@@ -25,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.time.LocalDate
 import java.time.YearMonth
 
 /** Lo que escribe en la base, con Room en memoria. Datos inventados. */
@@ -411,5 +413,65 @@ class RegistroTest {
         assertEquals(0, topes.getInt("nivel_domicilio", 0))
         pago(Pago("RAPPI LUNA", 1_500.0, Tarjetas.BBVA_DEBITO), "wallet", ahora + 5_000, "wallet|k")
         assertEquals(100, topes.getInt("nivel_domicilio", 0))
+    }
+
+    @Test
+    fun duplicadoSigueSiendoGasto() = runBlocking {
+        for (seVaLaCompra in listOf(true, false)) {
+            val cargo = compra(300.0, "${BbvaParser.CARGO} *1234", Tarjetas.BBVA_DEBITO, Tipos.TRANSFERENCIA)
+            val pizza = compra(300.0, "PIZZERIA LUNA", Tarjetas.BBVA_DEBITO)
+            if (seVaLaCompra) Registro.marcarDuplicado(ctx, pizza, cargo) else Registro.marcarDuplicado(ctx, cargo, pizza)
+            val queda = todas().single()
+            assertEquals("PIZZERIA LUNA", queda.comercio)
+            assertEquals(300.0, gastado(), 0.001)
+            dao.eliminar(queda)
+        }
+        // Un depósito nunca se vuelve gasto.
+        val abono = compra(300.0, "Ana", Tarjetas.BBVA_DEBITO, Tipos.INGRESO)
+        Registro.marcarDuplicado(ctx, compra(300.0), abono)
+        assertEquals(Tipos.INGRESO, todas().single().tipo)
+    }
+
+    private fun dia(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+    private suspend fun aMeses(): Transaccion {
+        dao.guardarTarjeta(TarjetaConfig(nombre = Tarjetas.NU, diaCorte = 20, diaLimite = 10))
+        dao.guardarTarjeta(TarjetaConfig(nombre = Tarjetas.BANAMEX, diaCorte = 5, diaLimite = 25))
+        val c = compra(3000.0)
+        Registro.pasarAMeses(ctx, c, 3, YearMonth.of(2030, 2))
+        return dao.porId(c.id)!!
+    }
+    private suspend fun cuotas(c: Transaccion) = dao.mensualidadesDe(Meses.prefijo(c.id)).map { it.tarjeta to dia(it.fecha) }
+
+    @Test
+    fun otraTarjetaSeLlevaLasMensualidades() = runBlocking {
+        val c = aMeses()
+        assertEquals(listOf("2030-01-20", "2030-02-20", "2030-03-20"), cuotas(c).map { it.second })
+        Registro.guardar(ctx, c.copy(tarjeta = Tarjetas.BANAMEX), recordarCategoria = false)
+        assertEquals("se pagan en los mismos meses", listOf("2030-02-05", "2030-03-05", "2030-04-05").map { Tarjetas.BANAMEX to it }, cuotas(c))
+        Registro.guardar(ctx, dao.porId(c.id)!!.copy(tarjeta = Tarjetas.NU), recordarCategoria = false)
+        assertEquals(listOf("2030-01-20", "2030-02-20", "2030-03-20").map { Tarjetas.NU to it }, cuotas(c))
+        assertEquals(3000.0, gastado(), 0.001)
+    }
+
+    @Test
+    fun otroDiaDeCorteSeLlevaLoGuardado() = runBlocking {
+        val c = aMeses()
+        fun f(m: Int, d: Int) = LocalDate.of(2030, m, d)
+        val hoy = f(2, 25)
+        val nu = dao.tarjetasConfig().first { it.nombre == Tarjetas.NU }.copy(pagadoCorte = f(2, 20).toEpochDay())
+        dao.guardarTarjeta(nu)
+        EstadosTarjeta.guardar(ctx, Tarjetas.NU, f(2, 20), 1000.0, 0.0)
+        Registro.guardarTarjeta(ctx, nu.copy(diaCorte = 18), hoy)
+        assertEquals("la ya pagada se queda", listOf("2030-01-20", "2030-02-18", "2030-03-18"), cuotas(c).map { it.second })
+        val nueva = dao.tarjetasConfig().first { it.nombre == Tarjetas.NU }
+        assertEquals(f(2, 18).toEpochDay(), nueva.pagadoCorte)
+        assertEquals(1000.0, EstadosTarjeta.de(Tarjetas.NU, f(2, 18))!!.monto, 0.001)
+        assertNull(EstadosTarjeta.de(Tarjetas.NU, f(2, 20)))
+        Registro.guardarTarjeta(ctx, nueva.copy(diaCorte = 20), hoy)
+        assertEquals(listOf("2030-01-20", "2030-02-20", "2030-03-20"), cuotas(c).map { it.second })
+        assertEquals(f(2, 20).toEpochDay(), dao.tarjetasConfig().first { it.nombre == Tarjetas.NU }.pagadoCorte)
+        // El corte pasa a un día que todavía no llega: el que sale como último ya se había pagado.
+        Registro.guardarTarjeta(ctx, nu.copy(diaCorte = 27), hoy)
+        assertEquals(f(1, 27).toEpochDay(), dao.tarjetasConfig().first { it.nombre == Tarjetas.NU }.pagadoCorte)
     }
 }

@@ -69,4 +69,11 @@ class MesesTest {
         assertEquals(2000.00, planes[0].total, 0.001)
         assertEquals(3, planes[0].mensualidades.size)
     }
+
+    @Test
+    fun mesDePagoEsLoContrarioDeFechas() {
+        val mes = java.time.YearMonth.of(2027, 1)
+        for (corte in 1..31) for (limite in 1..31)
+            assertEquals("$corte/$limite", mes, Meses.mesDePago(Meses.fechas(mes, 1, corte, limite).single(), corte, limite))
+    }
 }

@@ -116,7 +116,7 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
         hasta = Long.MAX_VALUE,
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun guardarTarjeta(t: TarjetaConfig) = viewModelScope.launch { dao.guardarTarjeta(t) }
+    fun guardarTarjeta(t: TarjetaConfig) = viewModelScope.launch { Registro.guardarTarjeta(getApplication(), t) }
 
     fun eliminarTarjeta(t: TarjetaConfig) = viewModelScope.launch { dao.eliminarTarjeta(t) }
 

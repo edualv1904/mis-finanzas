@@ -106,6 +106,8 @@ object Alcanza {
         zona: ZoneId = ZoneId.systemDefault(),
         metas: List<Metas.Estado> = emptyList(),
         recibos: List<Recibos.Recibo> = emptyList(),
+        /** Depósitos que ya se ligaron a un cobro o de los que dijiste "No es esto". */
+        noSonPago: Set<Long> = emptySet(),
     ): Resultado? {
         val escrito = ajuste.saldo ?: return null
         // Lo que la app vio moverse en la cuenta desde entonces mantiene el saldo al día.
@@ -151,18 +153,26 @@ object Alcanza {
         }
 
         val porAcuerdo = cobros.groupBy { it.acuerdoId }
-        acuerdos.filter { it.activo }.flatMap { a ->
+        val porCobrar = acuerdos.filter { it.activo }.flatMap { a ->
             Cobros.mesesHasta(YearMonth.parse(a.desde), a.meses, YearMonth.from(hasta)).mapNotNull { (mes, _) ->
                 val c = porAcuerdo[a.id]?.firstOrNull { it.mes == mes.toString() }
                 val dia = mes.atDay(a.dia.coerceIn(1, mes.lengthOfMonth()))
-                if (c?.pagado != null || dia !in hoy..hasta) null else Triple(dia, a, c?.monto ?: a.monto)
+                if (c?.pagado != null || dia !in hoy..hasta) null
+                else Triple(dia, a, c ?: Cobro(acuerdoId = a.id, mes = mes.toString(), numero = 0, monto = a.monto, vence = Cobros.vence(mes, a.dia, zona)))
             }
-        }.groupBy { it.first to it.second.concepto.trim().lowercase() }.forEach { (k, l) ->
-            val nombre = if (l.size == 1) "${l[0].second.persona} te paga" else "Te pagan ${l[0].second.concepto}"
-            eventos += Evento(k.first, nombre, l.sumOf { it.third }, if (l.size == 1) l[0].second.concepto else "${l.size} personas")
         }
+        // Lo que te pagaron antes de su fecha ya está en el saldo aunque no lo hayas confirmado: no se espera otra vez.
         val inicioHoy = hoy.atStartOfDay(zona).toInstant().toEpochMilli()
-        val atrasado = cobros.filter { it.pagado == null && it.vence < inicioHoy }.sumOf { it.monto }
+        val vencidos = cobros.filter { it.pagado == null && it.vence < inicioHoy }
+        val concepto = acuerdos.associate { it.id to it.concepto }
+        val persona = acuerdos.associate { it.id to it.persona }
+        val depositos = movs.filter { it.tipo == Tipos.INGRESO && it.enPesos && it.dia(zona) <= hoy }
+        val yaLlegaron = Cobros.yaDepositados(vencidos + porCobrar.map { it.third }, depositos, noSonPago + cobros.mapNotNull { it.abonoId }, { persona[it.acuerdoId] }) { concepto[it.acuerdoId] }
+        porCobrar.filter { it.third !in yaLlegaron }.groupBy { it.first to it.second.concepto.trim().lowercase() }.forEach { (k, l) ->
+            val nombre = if (l.size == 1) "${l[0].second.persona} te paga" else "Te pagan ${l[0].second.concepto}"
+            eventos += Evento(k.first, nombre, l.sumOf { it.third.monto }, if (l.size == 1) l[0].second.concepto else "${l.size} personas")
+        }
+        val atrasado = vencidos.sumOf { it.monto }
 
         // Se aparta al empezar cada tramo, para no contar con dinero que ya se habrá ido.
         if (ajuste.otrosMes > 0) {
@@ -238,6 +248,8 @@ object Alcanza {
         return calcular(
             ajuste, extras, dao.observarRango(desde, hasta).first(), dao.tarjetasConfig(),
             acuerdos, acuerdos.flatMap { dao.cobrosDe(it.id) }, Presupuesto.plan, EstadosTarjeta::de, hoy, metas = Metas.estados(ctx, hoy), recibos = Recibos.run { cargar(ctx); recibos },
+            // También los ligados a acuerdos que ya terminaron.
+            noSonPago = Cobros.descartados(ctx) + dao.observarCobros().first().mapNotNull { it.abonoId },
         )
     }
 

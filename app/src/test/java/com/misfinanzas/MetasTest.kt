@@ -76,4 +76,20 @@ class MetasTest {
         assertNull(Metas.leerMeta("roto"))
         assertNull(Metas.leerMov("roto"))
     }
+
+    @Test fun febreroQueTerminaEnDomingo() {
+        val pago = f(2, 26, 2027)
+        assertEquals(pago, Metas.quincena(pago))
+        assertEquals(pago, Metas.siguiente(f(2, 13, 2027)))
+        assertEquals(f(3, 13, 2027), Metas.siguiente(pago))
+        assertEquals(pago, Metas.quincena(f(3, 5, 2027)))
+        val m = viaje.copy(desde = f(2, 15, 2027))
+        val primera = Mov(1, 1, f(2, 15, 2027), 500.0)
+        assertEquals("llegó la segunda", 500.0, est(m, listOf(primera), pago).pendiente, 0.001)
+        assertEquals("no la pide dos veces", 0.0, est(m, listOf(primera, Mov(2, 1, pago, 500.0)), f(2, 27, 2027)).pendiente, 0.001)
+        for (mes in 0L until 180) for (q in listOf(13, 28)) {
+            val inicio = Metas.quincena(YearMonth.of(2026, 1).plusMonths(mes).atDay(q))
+            assertEquals("$inicio", inicio, Metas.quincena(Metas.diaDePago(inicio)))
+        }
+    }
 }

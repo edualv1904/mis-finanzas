@@ -66,4 +66,13 @@ class AvisoPagoTest {
         assertFalse(AvisoPago.toca(4, 3, etapaAvisada = 0))
         assertEquals("Venció ayer (4)", AvisoPago.cuando(-1, 4))
     }
+
+    @Test
+    fun rojoCercaOVencida() {
+        assertTrue(AvisoPago.urge(0, 3, 100.0))
+        assertTrue(AvisoPago.urge(3, 3, 100.0))
+        assertFalse(AvisoPago.urge(4, 3, 100.0))
+        assertTrue("vencida", AvisoPago.urge(-1, 3, 100.0))
+        assertFalse("vencida sin nada que pagar", AvisoPago.urge(-1, 3, 0.0))
+    }
 }

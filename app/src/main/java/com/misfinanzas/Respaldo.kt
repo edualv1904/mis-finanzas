@@ -72,6 +72,8 @@ object Respaldo {
     private const val ERROR = "error"
     private const val CARPETA = "carpeta"
     private const val TICKETS = "tickets"
+    /** Fotos que están en Drive y no han bajado a este teléfono. */
+    private const val FALTAN = "tickets_faltan"
 
     /** Nunca dos respaldos a la vez (el del sábado y el de un split): así no se crea una carpeta dos veces. */
     private val candado = kotlinx.coroutines.sync.Mutex()
@@ -296,11 +298,11 @@ object Respaldo {
     /**
      * Sube a la carpeta "Split - <nombre>" de cada split (dentro de la de respaldos) sus fotos de tickets
      * nuevas o cambiadas y "Resumen - <nombre>.md" si cambió; renombra la carpeta si cambiaste el nombre y
-     * borra de Drive lo que borraste en la app. Con [soloGrupo], solo ese split (al terminarlo).
+     * manda a la papelera de Drive lo que borraste en la app. Con [soloGrupo], solo ese split (al terminarlo).
      * Recuerda lo subido en las preferencias: archivo → id en Drive + huella. Nunca crea una carpeta que
      * ya tiene: guarda su id y la reutiliza.
      */
-    private suspend fun sincronizarSplits(ctx: Context, drive: Drive, raiz: String, soloGrupo: Long? = null) {
+    internal suspend fun sincronizarSplits(ctx: Context, drive: Drive, raiz: String, soloGrupo: Long? = null) {
         val dao = FinanzasDb.get(ctx).dao()
         val grupos = dao.gruposTodos()
         val gastosLista = dao.grupoGastosTodos()
@@ -310,10 +312,25 @@ object Respaldo {
         val subidos = JSONObject(p.getString(TICKETS, null) ?: "{}")
         val carpetas = JSONObject(p.getString(SPLITS, null) ?: "{}")
         val vivos = HashSet<String>()
+        val faltan = p.getStringSet(FALTAN, null).orEmpty().toMutableSet()
         val guardar = {
-            p.edit().putString(TICKETS, subidos.toString()).putString(SPLITS, carpetas.toString()).apply()
+            p.edit().putString(TICKETS, subidos.toString()).putString(SPLITS, carpetas.toString()).putStringSet(FALTAN, faltan.toSet()).apply()
         }
         val patron = Regex("""gasto-(\d+)-(\d+)\.jpg""")
+        // Las que no bajaron al restaurar se vuelven a intentar; mientras, no cuentan como borradas.
+        for (k in faltan.toList().filter { soloGrupo == null || it.startsWith("$soloGrupo/") }) {
+            val gasto = patron.find(k)?.groupValues?.get(1)?.toLongOrNull()
+            if (!subidos.has(k) || gasto !in gastos) { faltan -= k; continue } // borraste el gasto: se limpia abajo
+            if (File(Tickets.carpetaRaiz(ctx), k).exists()) continue // le pusiste otra foto: se sube sin quitar la de Drive
+            try {
+                bajarFoto(ctx, drive, k, subidos.getString(k))
+                faltan -= k
+            } catch (e: Exception) {
+                // 404: ya no está en Drive, no hay nada que cuidar.
+                if ((e as? Drive.HttpError)?.codigo == 404) { faltan -= k; subidos.remove(k) } else Log.w(TAG, "Sigue sin bajar $k", e)
+            }
+        }
+        guardar()
         val prohibidos = Regex("""[\\/:*?"<>|]""")
         val nombreFoto = { f: File ->
             val m = patron.find(f.name)
@@ -349,8 +366,9 @@ object Respaldo {
                 val huella = "${f.length()}-${f.lastModified()}"
                 vivos += k
                 val antes = subidos.optString(k)
+                val cuidar = faltan.remove(k)
                 if (antes.endsWith("|$huella")) continue
-                if (antes.isNotEmpty()) runCatching { drive.borrar(antes.substringBefore("|")) }
+                if (antes.isNotEmpty() && !cuidar) runCatching { drive.aPapelera(antes.substringBefore("|")) }
                 subidos.put(k, drive.subir(nombreFoto(f), idCarpeta, f, "image/jpeg") + "|$huella")
                 guardar()
             }
@@ -368,15 +386,16 @@ object Respaldo {
                 guardar()
             }
         }
-        // Lo que ya no está en la app: fotos borradas y splits borrados.
+        // Lo que ya no está en la app: fotos borradas y splits borrados. A la papelera, por si acaso.
+        vivos += faltan
         for (k in subidos.keys().asSequence().toList().filter { k -> k !in vivos && (soloGrupo == null || k.startsWith("$soloGrupo/")) }) {
-            runCatching { drive.borrar(subidos.getString(k).substringBefore("|")) }
+            runCatching { drive.aPapelera(subidos.getString(k).substringBefore("|")) }
             subidos.remove(k)
         }
         if (soloGrupo == null) {
             val existentes = grupos.map { it.id.toString() }.toSet()
             for (id in carpetas.keys().asSequence().toList().filter { it !in existentes }) {
-                runCatching { drive.borrar(carpetas.getJSONObject(id).getString("id")) }
+                runCatching { drive.aPapelera(carpetas.getJSONObject(id).getString("id")) }
                 carpetas.remove(id)
             }
         }
@@ -503,6 +522,7 @@ object Respaldo {
             viva.withTransaction { copiarTablas(de, viva.openHelper.writableDatabase) }
             AjustesEnRespaldo.aplicar(ctx, de)
         }
+        anotarFaltantes(ctx)
         ctx.deleteDatabase(POR_RESTAURAR)
         Ajustes.cargar(ctx, deNuevo = true)
         EstadosTarjeta.cargar(ctx, deNuevo = true)
@@ -512,6 +532,7 @@ object Respaldo {
         Recibos.cargar(ctx, deNuevo = true)
         Alcanza.cargar(ctx, deNuevo = true)
         Metas.cargar(ctx, deNuevo = true)
+        SmsCobros.cargar(ctx, deNuevo = true)
         val faltaron = if (token == null) 0 else bajarFotos(ctx, Drive(token))
         // Ya no es una instalación vacía: el próximo respaldo no debe preguntar otra vez.
         if (ultimo == 0L) {
@@ -547,22 +568,39 @@ object Respaldo {
         }
     }
 
-    /** Las fotos de tickets que ya no están en el teléfono. El respaldo trae qué archivo de Drive es cada una. */
-    private fun bajarFotos(ctx: Context, drive: Drive): Int {
-        var faltaron = 0
+    /**
+     * Las fotos que el respaldo tiene en Drive y no están en el teléfono. Quedan anotadas hasta que bajen, para que
+     * [sincronizarSplits] no crea que las borraste.
+     */
+    private fun anotarFaltantes(ctx: Context) {
         val subidos = JSONObject(prefs(ctx).getString(TICKETS, null) ?: "{}")
-        for (k in subidos.keys()) {
-            val f = File(Tickets.carpetaRaiz(ctx), k)
-            if (f.exists()) continue
-            val (id, huella) = subidos.getString(k).split("|").let { it[0] to it.getOrElse(1) { "" } }
-            runCatching {
-                f.parentFile?.mkdirs()
-                drive.bajar(id, f)
-                // La huella es tamaño-fecha: con la misma fecha no se vuelve a subir.
-                huella.substringAfterLast('-').toLongOrNull()?.let { f.setLastModified(it) }
-            }.onFailure { f.delete(); faltaron++; Log.w(TAG, "No se pudo bajar $k", it) }
+        val faltan = subidos.keys().asSequence().filter { !File(Tickets.carpetaRaiz(ctx), it).exists() }.toSet()
+        prefs(ctx).edit().putStringSet(FALTAN, faltan).commit()
+    }
+
+    /** Intenta bajar las que faltan y devuelve cuántas no se pudo. El respaldo trae qué archivo de Drive es cada una. */
+    private fun bajarFotos(ctx: Context, drive: Drive): Int {
+        val subidos = JSONObject(prefs(ctx).getString(TICKETS, null) ?: "{}")
+        val faltan = prefs(ctx).getStringSet(FALTAN, null).orEmpty().toMutableSet()
+        for (k in faltan.toList()) runCatching { bajarFoto(ctx, drive, k, subidos.getString(k)) }
+            .onSuccess { faltan -= k; prefs(ctx).edit().putStringSet(FALTAN, faltan.toSet()).apply() }
+            .onFailure { Log.w(TAG, "No se pudo bajar $k", it) }
+        return faltan.size
+    }
+
+    /** [dato] es "id en Drive|tamaño-fecha". Baja aparte y luego la pone en su lugar: nunca queda una a medias. */
+    private fun bajarFoto(ctx: Context, drive: Drive, clave: String, dato: String) {
+        val tmp = File(ctx.filesDir, "foto-bajando.tmp")
+        try {
+            drive.bajar(dato.substringBefore("|"), tmp)
+            // Con la misma fecha no se vuelve a subir.
+            dato.substringAfterLast('-').toLongOrNull()?.let { tmp.setLastModified(it) }
+            val f = File(Tickets.carpetaRaiz(ctx), clave)
+            f.parentFile?.mkdirs()
+            check(tmp.renameTo(f)) { "no se pudo guardar la foto" }
+        } finally {
+            tmp.delete()
         }
-        return faltaron
     }
 
     private fun carpeta(ctx: Context, drive: Drive, nombre: String = NOMBRE_CARPETA, llave: String = CARPETA): String {
@@ -664,8 +702,8 @@ class RespaldoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 }
 
-/** Lo mínimo de la API REST de Drive v3, sin librerías. */
-internal class Drive(private val token: String) {
+/** Lo mínimo de la API REST de Drive v3, sin librerías. Es `open` solo para probar con uno simulado. */
+internal open class Drive(private val token: String) {
     class HttpError(val codigo: Int, cuerpo: String) : Exception("HTTP $codigo: ${cuerpo.take(200)}")
 
     private fun pedir(metodo: String, url: String, tipo: String? = null, cuerpo: ByteArray? = null): String {
@@ -699,20 +737,20 @@ internal class Drive(private val token: String) {
         return (0 until files.length()).map { files.getJSONObject(it).let { f -> Respaldo.Copia(f.getString("id"), f.getString("name"), f.optJSONObject("appProperties")?.optString("movs")?.toIntOrNull()) } }
     }
 
-    fun existe(id: String): Boolean = try {
+    open fun existe(id: String): Boolean = try {
         !JSONObject(pedir("GET", "$API/files/$id?fields=id,trashed")).optBoolean("trashed")
     } catch (e: HttpError) {
         if (e.codigo == 404) false else throw e
     }
 
-    fun crearCarpeta(nombre: String, dentroDe: String? = null): String {
+    open fun crearCarpeta(nombre: String, dentroDe: String? = null): String {
         val meta = JSONObject().put("name", nombre).put("mimeType", "application/vnd.google-apps.folder")
         dentroDe?.let { meta.put("parents", JSONArray().put(it)) }
         return JSONObject(pedir("POST", "$API/files?fields=id", "application/json; charset=UTF-8", meta.toString().toByteArray())).getString("id")
     }
 
     /** Sube [archivo] a [carpeta] y devuelve su id en Drive. */
-    fun subir(nombre: String, carpeta: String, archivo: File, tipo: String = "application/x-sqlite3", movs: Int? = null): String {
+    open fun subir(nombre: String, carpeta: String, archivo: File, tipo: String = "application/x-sqlite3", movs: Int? = null): String {
         val limite = "finanzas${System.nanoTime()}"
         val meta = JSONObject().put("name", nombre).put("parents", JSONArray().put(carpeta)).put("mimeType", tipo)
         movs?.let { meta.put("appProperties", JSONObject().put("movs", it.toString())) }
@@ -724,16 +762,16 @@ internal class Drive(private val token: String) {
         return JSONObject(pedir("POST", "$SUBIR/files?uploadType=multipart&fields=id", "multipart/related; boundary=$limite", cuerpo)).getString("id")
     }
 
-    fun renombrar(id: String, nombre: String) {
+    open fun renombrar(id: String, nombre: String) {
         pedir("PATCH", "$API/files/$id", "application/json; charset=UTF-8", JSONObject().put("name", nombre).toString().toByteArray())
     }
 
     /** Se puede recuperar durante 30 días. */
-    fun aPapelera(id: String) {
+    open fun aPapelera(id: String) {
         pedir("PATCH", "$API/files/$id", "application/json; charset=UTF-8", """{"trashed":true}""".toByteArray())
     }
 
-    fun bajar(id: String, destino: File) {
+    open fun bajar(id: String, destino: File) {
         val c = URL("$API/files/$id?alt=media").openConnection() as HttpURLConnection
         c.connectTimeout = 20_000
         c.readTimeout = 60_000
@@ -746,7 +784,7 @@ internal class Drive(private val token: String) {
         }
     }
 
-    fun borrar(id: String) {
+    open fun borrar(id: String) {
         pedir("DELETE", "$API/files/$id")
     }
 

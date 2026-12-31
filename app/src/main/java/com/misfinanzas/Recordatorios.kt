@@ -36,6 +36,10 @@ object AvisoPago {
         else -> 0
     }
 
+    /** En rojo en Tarjetas: cerca de la fecha o ya vencida, si de verdad falta algo. */
+    fun urge(dias: Long, avisarDiasAntes: Int, falta: Double) =
+        if (dias < 0) falta > 0.005 else dias <= maxOf(avisarDiasAntes, 0)
+
     /** Se avisa una vez por etapa, corra el día que corra la revisión (Android la puede atrasar). */
     fun toca(dias: Long, avisarDiasAntes: Int, etapaAvisada: Int) = etapa(dias, avisarDiasAntes) > etapaAvisada
 
@@ -110,7 +114,11 @@ class RecordatorioPagoWorker(ctx: Context, params: WorkerParameters) : Coroutine
         ) return false
 
         val abrir = PendingIntent.getActivity(
-            ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+            ctx, id,
+            Intent(ctx, MainActivity::class.java)
+                .putExtra(Cobros.EXTRA_ABRIR, AvisoEstado.ABRIR_TARJETAS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(ctx, CANAL)
             .setSmallIcon(R.drawable.ic_notificacion)

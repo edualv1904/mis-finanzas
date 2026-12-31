@@ -95,7 +95,6 @@ fun PantallaPrincipal(
     var ubicacion by remember { mutableStateOf(true) }
     var ubicacionSiempre by remember { mutableStateOf(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        vm.alVolver()
         tieneAcceso = ctx.packageName in NotificationManagerCompat.getEnabledListenerPackages(ctx)
         callado = com.misfinanzas.Escucha.calladoDesde(ctx)
         ubicacion = com.misfinanzas.Ubicacion.hayPermiso(ctx)

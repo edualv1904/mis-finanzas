@@ -16,6 +16,9 @@ import kotlinx.coroutines.launch
 
 /** Ventana flotante para capturar un gasto desde el widget, sin abrir la app completa. */
 class CapturaRapidaActivity : ComponentActivity() {
+    /** Guardar y redibujar el widget tarda un poco: un segundo toque no debe guardar otro gasto. */
+    private var guardando = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Ajustes.cargar(applicationContext)
@@ -29,7 +32,8 @@ class CapturaRapidaActivity : ComponentActivity() {
                     inicial = inicial,
                     tarjetasConocidas = tarjetas,
                     onGuardar = { t ->
-                        lifecycleScope.launch {
+                        if (!guardando) lifecycleScope.launch {
+                            guardando = true
                             Registro.guardar(applicationContext, t, recordarCategoria = t.categoria != "Otros")
                             Toast.makeText(applicationContext, "Guardado: ${dinero(t.monto, mostrar = true)} en ${t.comercio}", Toast.LENGTH_SHORT).show()
                             finish()

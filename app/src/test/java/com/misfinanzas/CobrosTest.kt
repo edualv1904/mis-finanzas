@@ -2,7 +2,9 @@ package com.misfinanzas
 
 import com.misfinanzas.data.Transaccion
 import com.misfinanzas.data.Cobro
+import com.misfinanzas.ui.con
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,14 +32,14 @@ class CobrosTest {
         val compu = Cobro(id = 9, acuerdoId = 9, mes = "2026-11", numero = 9, monto = 1000.00, vence = 0)
         val concepto = { c: Cobro -> if (c.acuerdoId == 9L) "Compu" else "Spotify" }
         // $80 = dos partes de Spotify: sale el grupo de Spotify (tú eliges quiénes), no la compu.
-        val grupos = Cobros.gruposParaDeposito(80.0, spotify + compu, concepto)
+        val grupos = Cobros.gruposParaDeposito(80.0, spotify + compu, conceptoDe = concepto)
         assertEquals(listOf(spotify), grupos)
         assertTrue(Cobros.cubreVarios(80.0, spotify.take(2)))
         assertFalse(Cobros.cubreVarios(80.0, spotify.take(3)))
         assertFalse(Cobros.cubreVarios(40.0, spotify.take(1)))  // uno solo no es "varios"
         // $120 = tres; $55 no cuadra con nada.
-        assertEquals(1, Cobros.gruposParaDeposito(120.0, spotify, concepto).size)
-        assertTrue(Cobros.gruposParaDeposito(55.0, spotify, concepto).isEmpty())
+        assertEquals(1, Cobros.gruposParaDeposito(120.0, spotify, conceptoDe = concepto).size)
+        assertTrue(Cobros.gruposParaDeposito(55.0, spotify, conceptoDe = concepto).isEmpty())
     }
 
     @Test
@@ -92,14 +94,36 @@ class CobrosTest {
         val iguales = listOf(c(1, 40.0), c(2, 40.0), c(3, 40.0))
         val concepto = { _: Cobro -> "Spotify" }
         // Un depósito de 40: puede ser de cualquiera de los tres, una sola tarjeta para elegir.
-        Cobros.depositos(iguales, listOf(deposito(9, 40.0, vence)), emptySet(), concepto).single().let {
+        Cobros.depositos(iguales, listOf(deposito(9, 40.0, vence)), emptySet(), conceptoDe = concepto).single().let {
             assertFalse(it.varios); assertEquals(3, it.candidatos.size)
         }
         // Uno de 80 cubre a dos.
-        assertTrue(Cobros.depositos(iguales, listOf(deposito(9, 80.0, vence)), emptySet(), concepto).single().varios)
+        assertTrue(Cobros.depositos(iguales, listOf(deposito(9, 80.0, vence)), emptySet(), conceptoDe = concepto).single().varios)
         // "No es esto" o ya ligado: no se vuelve a preguntar.
-        assertTrue(Cobros.depositos(iguales, listOf(deposito(9, 40.0, vence)), setOf(9L), concepto).isEmpty())
+        assertTrue(Cobros.depositos(iguales, listOf(deposito(9, 40.0, vence)), setOf(9L), conceptoDe = concepto).isEmpty())
         // Muy anterior a la fecha de cobro: no es ese pago.
-        assertTrue(Cobros.depositos(iguales, listOf(deposito(9, 40.0, vence - 40 * dia)), emptySet(), concepto).isEmpty())
+        assertTrue(Cobros.depositos(iguales, listOf(deposito(9, 40.0, vence - 40 * dia)), emptySet(), conceptoDe = concepto).isEmpty())
+    }
+
+    @Test
+    fun cambiarATodosSoloLoQueMoviste() {
+        val ana = com.misfinanzas.data.Acuerdo(1, "Ana", "Plan", 40.0, 4, "2030-01")
+        val luis = ana.copy(id = 2, persona = "Luis", monto = 80.0)
+        val d = com.misfinanzas.ui.Datos(emptyList(), "Plan", 0.0, 9, null, 1, false, cambiaMonto = false)
+        with(com.misfinanzas.ui.Datos(emptyList(), "Plan", 50.0, 4, null, 1, false)) {
+            assertEquals(listOf(50.0, 50.0), listOf(ana, luis).map { it.con(this, ana).monto })
+        }
+        assertEquals(listOf(ana.copy(dia = 9), luis.copy(dia = 9)), listOf(ana, luis).map { it.con(d, ana) })
+    }
+
+    @Test fun `al corriente, el siguiente cobro es el del mes que sigue hasta completar el acuerdo`() {
+        val a = com.misfinanzas.data.Acuerdo(id = 1, persona = "Ana", concepto = "Bici", monto = 500.0, dia = 31, desde = "2026-11", meses = 3)
+        val nov = Cobros.siguiente(a, emptyList())!!
+        assertEquals("2026-11" to 1, nov.mes to nov.numero)
+        val ene = Cobros.siguiente(a, listOf(nov, nov.copy(mes = "2026-12", numero = 2)))!!
+        assertEquals("2027-01" to 3, ene.mes to ene.numero)
+        assertEquals(Cobros.vence(java.time.YearMonth.of(2027, 1), 31), ene.vence)
+        assertNull(Cobros.siguiente(a, listOf(ene)))
+        assertEquals(4, Cobros.siguiente(a.copy(meses = null), listOf(ene))!!.numero)
     }
 }

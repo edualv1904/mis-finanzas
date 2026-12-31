@@ -73,4 +73,21 @@ class CiclosTest {
         assertEquals(d(12, 10), antes.limiteProximo)
         assertEquals(d(8, 21)..d(9, 20), Ciclos.haceCortes(20, 10, hoy, 2).periodoCerrado)
     }
+
+    @Test
+    fun montoPuestoElDiaDelCorte() {
+        val corte = LocalDate.of(2027, 1, 14)
+        assertEquals("ese día sigue abierto", corte, Ciclos.para(14, 24, corte).proximoCorte)
+        assertEquals("al día siguiente es el que toca pagar", corte, Ciclos.para(14, 24, corte.plusDays(1)).ultimoCorte)
+    }
+
+    @Test
+    fun alCambiarElCorte() {
+        val ref = d(12, 20)
+        assertEquals(d(12, 18), Ciclos.alCambiar(20, 10, 18, 10, ref)(ref))
+        assertEquals("del 28 al 2 es el mes siguiente", d(1, 2, 2027), Ciclos.alCambiar(28, 20, 2, 20, d(12, 28))(d(12, 28)))
+        assertEquals("y de regreso", d(12, 28), Ciclos.alCambiar(2, 20, 28, 20, d(1, 2, 2027))(d(1, 2, 2027)))
+        val aFin = Ciclos.alCambiar(16, 6, 31, 20, d(12, 16))
+        assertEquals(listOf(d(12, 31), d(1, 31, 2027), d(2, 28, 2027)), listOf(d(12, 16), d(1, 16, 2027), d(2, 16, 2027)).map(aFin))
+    }
 }

@@ -53,6 +53,16 @@ data class Datos(
     val esteMesPagado: Boolean,
     /** Mes del primer pago cuando no es este; null = según [dia] y [actual]. */
     val desde: YearMonth? = null,
+    /** false = al editar a varios que pagan distinto, cada quien conserva su monto. */
+    val cambiaMonto: Boolean = true,
+)
+
+/** "Cambiar a todos": a cada quien solo se le cambia lo que moviste; [base] es de quien salió lo que mostraba el formulario. */
+internal fun Acuerdo.con(d: Datos, base: Acuerdo) = copy(
+    concepto = d.concepto,
+    monto = if (d.cambiaMonto) d.monto else monto,
+    dia = if (d.dia != base.dia) d.dia else dia,
+    meses = if (d.meses != base.meses) d.meses else meses,
 )
 
 enum class TipoCobro(val texto: String) { UNA_VEZ("Una vez"), CADA_MES("Cada mes"), MESES("Varios meses") }
@@ -77,7 +87,8 @@ fun FormularioMeDebe(
     var elegidas by remember { mutableStateOf(if (grupo == null) listOfNotNull(inicial?.persona ?: persona) else emptyList()) }
     var escrito by remember { mutableStateOf("") }
     var concepto by remember { mutableStateOf(base?.concepto ?: "") }
-    var monto by remember { mutableStateOf(base?.monto?.let { Montos.paraCampo(it) } ?: "") }
+    val montosDistintos = grupo != null && grupo.distinctBy { it.monto }.size > 1
+    var monto by remember { mutableStateOf(base?.monto?.takeIf { !montosDistintos }?.let { Montos.paraCampo(it) } ?: "") }
     var dia by remember { mutableStateOf((base?.dia ?: LocalDate.now().dayOfMonth).toString()) }
     var tipo by remember {
         mutableStateOf(when (base?.meses) { null -> if (base == null) tipoInicial else TipoCobro.CADA_MES; 1 -> TipoCobro.UNA_VEZ; else -> TipoCobro.MESES })
@@ -98,7 +109,7 @@ fun FormularioMeDebe(
     val primero = elegido?.takeIf { it > normal } ?: normal
     val futuro = primero > esteMes
     val actualN = if (tipo == TipoCobro.MESES && !editar && !futuro) actual.toIntOrNull()?.takeIf { totalN != null && it in 1..totalN } else 1
-    val valido = (grupo != null || (lista.isNotEmpty() && (!editar || lista.size == 1))) && concepto.isNotBlank() && montoN != null &&
+    val valido = (grupo != null || (lista.isNotEmpty() && (!editar || lista.size == 1))) && concepto.isNotBlank() && (montoN != null || montosDistintos && monto.isBlank()) &&
         diaN != null && (tipo != TipoCobro.MESES || (totalN != null && actualN != null))
 
     Formulario(
@@ -107,7 +118,7 @@ fun FormularioMeDebe(
         habilitado = valido,
         onGuardar = {
             val meses = when (tipo) { TipoCobro.UNA_VEZ -> 1; TipoCobro.CADA_MES -> null; TipoCobro.MESES -> totalN }
-            onGuardar(Datos(lista, concepto.trim(), montoN!!, diaN!!, meses, actualN ?: 1, esteMesPagado && !futuro, primero.takeIf { it > normal }))
+            onGuardar(Datos(lista, concepto.trim(), montoN ?: 0.0, diaN!!, meses, actualN ?: 1, esteMesPagado && !futuro, primero.takeIf { it > normal }, cambiaMonto = montoN != null))
         },
     ) {
         if (grupo != null) Campo("Se aplica a") { Text(grupo.joinToString(", ") { it.persona }) }
@@ -123,7 +134,10 @@ fun FormularioMeDebe(
             )
         }
         Campo("Tipo") { Segmentos(TipoCobro.entries.map { it to it.texto }, tipo, { tipo = it }) }
-        Campo(if (tipo == TipoCobro.UNA_VEZ) "Cuánto" else "Cuánto cada mes") {
+        Campo(
+            if (tipo == TipoCobro.UNA_VEZ) "Cuánto" else "Cuánto cada mes",
+            ayuda = if (montosDistintos) "Cada quien paga distinto. Vacío = no cambiar." else null,
+        ) {
             CampoMonto(monto, { monto = it }, Modifier.fillMaxWidth(), grande = true)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

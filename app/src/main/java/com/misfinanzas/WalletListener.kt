@@ -46,9 +46,9 @@ class WalletListener : NotificationListenerService() {
         val pago = fuente?.parse(titulo, texto)
         if (fuente == null || pago == null) {
             val destino = Ruido.destino(titulo, texto)
-            // Los códigos de seguridad no se guardan ni se escriben en el log.
+            // Los códigos de seguridad no se guardan. En el log nunca va el texto, el comercio ni el monto.
             if (destino == Ruido.Destino.DESCARTAR) return
-            Log.i(TAG, "Notificación de ${sbn.packageName} no reconocida ($destino): '$titulo' / '$texto'")
+            Log.i(TAG, "Notificación de ${sbn.packageName} no reconocida ($destino)")
             if (titulo.isNotBlank() || texto.isNotBlank()) {
                 val esEstado = AvisoEstado.reconoce(fuente?.id, titulo, texto)
                 val etiqueta = if (esEstado || destino == Ruido.Destino.IGNORAR) "ignorar" else null
@@ -66,11 +66,11 @@ class WalletListener : NotificationListenerService() {
 
         scope.launch {
             val resultado = Registro.registrarPago(applicationContext, pago, fuente.id, fecha, clave)
-            Log.i(TAG, "$resultado: $pago")
+            Log.i(TAG, "$resultado: aviso de ${fuente.id}")
             if (resultado == Registro.Resultado.NUEVO) {
                 Bitacora.anotar(applicationContext, Bitacora.Area.MOVIMIENTOS, "Registré un aviso de ${fuente.id}")
                 // Una transferencia que te llega puede ser el pago de alguien que te debe.
-                if (pago.tipo == Tipos.INGRESO) Cobros.alRecibirAbono(applicationContext, pago.monto)
+                if (pago.tipo == Tipos.INGRESO && !SmsCobros.confirmarExactos(applicationContext)) Cobros.alRecibirAbono(applicationContext, pago.monto)
             }
             // También al juntar dos avisos: si BBVA llegó primero, hasta ahora se sabe que fue una compra.
             if (resultado != Registro.Resultado.REPETIDO) Ubicacion.anotar(applicationContext, clave, fecha)

@@ -3,6 +3,7 @@ package com.misfinanzas
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 import kotlin.math.min
 
 /**
@@ -63,6 +64,23 @@ object Ciclos {
         var ciclo = para(diaCorte, diaLimite, hoy)
         repeat(atras) { ciclo = para(diaCorte, diaLimite, ciclo.ultimoCorte) }
         return ciclo
+    }
+
+    /**
+     * Cambió el día de corte de una tarjeta: a qué corte nuevo pasa cada corte de antes. Es el que queda más cerca
+     * de [referencia] por su corte y su límite de pago (del 28 al 2 es el mes siguiente), y todos se recorren igual.
+     */
+    fun alCambiar(corte: Int, limite: Int, corteNuevo: Int, limiteNuevo: Int, referencia: LocalDate): (LocalDate) -> LocalDate {
+        fun nuevo(d: LocalDate, k: Long) = enMes(YearMonth.from(d).plusMonths(k), corteNuevo)
+        val pago = siguiente(limite, referencia)
+        val k = listOf(0L, -1L, 1L).minBy { k ->
+            val c = nuevo(referencia, k)
+            abs(diasEntre(referencia, c)) + abs(diasEntre(pago, siguiente(limiteNuevo, c)))
+        }
+        return { d ->
+            val suyo = enMes(YearMonth.from(d), corte).let { if (it >= d) it else enMes(YearMonth.from(d).plusMonths(1), corte) }
+            nuevo(suyo, k)
+        }
     }
 
     fun diasEntre(desde: LocalDate, hasta: LocalDate) = ChronoUnit.DAYS.between(desde, hasta)

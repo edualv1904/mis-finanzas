@@ -23,6 +23,9 @@ import kotlinx.coroutines.withContext
  * en la app (cuánto, qué fue, quién pagó, entre quiénes, foto del ticket), sin abrir la app ni pedir huella.
  */
 class SplitCapturaActivity : ComponentActivity() {
+    /** Guardar y redibujar el widget tarda un poco: un segundo toque no debe guardar otro gasto. */
+    private var guardando = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Ajustes.cargar(applicationContext)
@@ -46,7 +49,8 @@ class SplitCapturaActivity : ComponentActivity() {
                 DialogoGastoGrupo(
                     grupos = listOf(g), datos = d, inicial = null, transaccion = null,
                     onGuardar = { x, partes, fotos ->
-                        lifecycleScope.launch {
+                        if (!guardando) lifecycleScope.launch {
+                            guardando = true
                             withContext(Dispatchers.IO) { Grupos.guardarGasto(applicationContext, x, partes, fotos) }
                             SplitWidget.refrescar(applicationContext)
                             Toast.makeText(applicationContext, "Guardado en ${g.nombre}: ${dinero(x.monto, mostrar = true)}", Toast.LENGTH_SHORT).show()

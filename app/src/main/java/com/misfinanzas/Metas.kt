@@ -63,18 +63,24 @@ object Metas {
 
     // ---------- Quincenas ----------
 
-    /** La nómina llega hasta dos días antes del 15 y de fin de mes: la quincena corre del 13 al 26 y del 27 al 12. */
+    /**
+     * La nómina llega hasta dos días antes del 15 y de fin de mes: la quincena corre del 13 al 26 y del 27 al 12.
+     * Si febrero termina en domingo (2027, 2038), la segunda llega el 26 y empieza ese día.
+     */
     fun quincena(d: LocalDate): LocalDate = when {
-        d.dayOfMonth >= 27 -> d.withDayOfMonth(27)
+        d >= segunda(YearMonth.from(d)) -> segunda(YearMonth.from(d))
         d.dayOfMonth >= 13 -> d.withDayOfMonth(13)
-        else -> d.minusMonths(1).withDayOfMonth(27)
+        else -> segunda(YearMonth.from(d).minusMonths(1))
     }
 
-    fun siguiente(q: LocalDate): LocalDate = if (q.dayOfMonth == 13) q.withDayOfMonth(27) else q.plusMonths(1).withDayOfMonth(13)
+    private fun segunda(mes: YearMonth): LocalDate = minOf(mes.atDay(27), habil(mes.atEndOfMonth()))
+
+    fun siguiente(q: LocalDate): LocalDate = if (q.dayOfMonth == 13) segunda(YearMonth.from(q)) else q.plusMonths(1).withDayOfMonth(13)
 
     /** El día de pago de esa quincena: 15 o fin de mes, o el viernes anterior. */
-    fun diaDePago(q: LocalDate): LocalDate = (if (q.dayOfMonth == 13) q.withDayOfMonth(15) else YearMonth.from(q).atEndOfMonth())
-        .let { if (it.dayOfWeek >= DayOfWeek.SATURDAY) it.with(TemporalAdjusters.previous(DayOfWeek.FRIDAY)) else it }
+    fun diaDePago(q: LocalDate): LocalDate = habil(if (q.dayOfMonth == 13) q.withDayOfMonth(15) else YearMonth.from(q).atEndOfMonth())
+
+    private fun habil(d: LocalDate) = if (d.dayOfWeek >= DayOfWeek.SATURDAY) d.with(TemporalAdjusters.previous(DayOfWeek.FRIDAY)) else d
 
     // ---------- Cálculo ----------
 

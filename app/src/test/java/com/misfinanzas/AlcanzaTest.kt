@@ -118,4 +118,20 @@ class AlcanzaTest {
         assertEquals(Alcanza.claveAviso(e(manana), hoy), Alcanza.claveAviso(e(manana), hoy.minusDays(3)))
         assertFalse(Alcanza.claveAviso(e(manana), hoy) == Alcanza.claveAviso(e(manana.plusDays(1)), hoy))
     }
+
+    @Test fun loQueTePaganAntesNoCuentaDosVeces() {
+        fun a(id: Long, p: String, monto: Double = 2000.0, c: String = "Cena") = Acuerdo(id, p, c, monto, 25, "2030-03", 1)
+        fun c(id: Long, monto: Double = 2000.0) = Cobro(id = id, acuerdoId = id, mes = "2030-03", numero = 1, monto = monto, vence = ms(3, 25))
+        fun dep(id: Long, monto: Double, dia: Int = 20) = mov(3, dia, monto, Tarjetas.BBVA_DEBITO, Tipos.INGRESO).copy(id = id)
+        val uno = listOf(a(1, "Ana")) to listOf(c(1))
+        assertEquals(3000.0, calc(ac = uno.first, co = uno.second).alFinal, 0.001)
+        assertEquals("llegó después de escribir el saldo", 3000.0, calc(listOf(dep(5, 2000.0)), ac = uno.first, co = uno.second).alFinal, 0.001)
+        assertEquals("ya venía en el saldo", 1000.0, calc(listOf(dep(5, 2000.0, 18)), ac = uno.first, co = uno.second).alFinal, 0.001)
+        // Dos deben lo mismo y solo pagó uno.
+        assertEquals(5000.0, calc(listOf(dep(5, 2000.0)), ac = listOf(a(1, "Ana"), a(2, "Luis")), co = listOf(c(1), c(2))).alFinal, 0.001)
+        // Un depósito por los dos.
+        assertEquals(5000.0, calc(listOf(dep(5, 4000.0)), ac = listOf(a(1, "Ana"), a(2, "Luis")), co = listOf(c(1), c(2))).alFinal, 0.001)
+        val r = Alcanza.calcular(Ajuste(1000.0, ms(3, 20, 9), 0.0), emptyList(), listOf(dep(5, 2000.0)), listOf(azul), uno.first, uno.second, null, { _, _ -> null }, hoy, zona, noSonPago = setOf(5L))!!
+        assertEquals("dijiste que no es ese pago", 5000.0, r.alFinal, 0.001)
+    }
 }

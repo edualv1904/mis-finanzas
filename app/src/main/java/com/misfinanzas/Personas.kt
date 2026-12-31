@@ -39,6 +39,7 @@ object Personas {
                 dao.insertarPartes(juntas)
             }
         }
+        SmsCobros.renombrar(ctx, p.clave, clave(nombre))
     }
 
     /** Renglón del historial de una persona. [recibido]: dinero que te llegó a ti (se pinta verde). */

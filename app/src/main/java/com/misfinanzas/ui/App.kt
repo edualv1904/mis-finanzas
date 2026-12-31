@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.updateAll
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.misfinanzas.Ajustes
@@ -74,6 +76,8 @@ fun App(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    // Aquí y no en Inicio: puedes regresar a cualquier pantalla y todas calculan con la fecha de hoy.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.alVolver() }
     // Desde un aviso o un widget se abre directo en su pestaña de Personas.
     val pestanaPedida = when {
         abrir == Cobros.ABRIR_COBROS || abrir == Deudas.ABRIR_DEBO -> Pestana.PERSONAS

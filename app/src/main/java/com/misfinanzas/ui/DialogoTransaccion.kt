@@ -255,7 +255,7 @@ private fun FormularioDuplicado(
                             RadioButton(selected = elegido == c, onClick = null)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                 Text(c.comercio, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Detalle("${c.tarjeta} · ${diaHora(c.fecha)} · ${origen(c.fuente)}")
+                                Detalle("${nombreTipo(c.tipo)} · ${c.tarjeta} · ${diaHora(c.fecha)} · ${origen(c.fuente)}")
                             }
                             Text(dinero(c), style = MaterialTheme.typography.titleSmall)
                         }
@@ -274,4 +274,11 @@ private fun origen(fuente: String) = when (fuente) {
     "manual" -> "manual"
     "estado" -> "estado de cuenta"
     else -> "notificación del banco"
+}
+
+private fun nombreTipo(tipo: String) = when (tipo) {
+    Tipos.INGRESO -> "Ingreso"
+    Tipos.TRANSFERENCIA -> "Transferencia"
+    Tipos.MSI -> "A meses"
+    else -> "Gasto"
 }

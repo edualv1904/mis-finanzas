@@ -70,10 +70,10 @@ object Ubicacion {
         val dao = FinanzasDb.get(ctx).dao()
         val punto = actual(ctx)
         if (punto == null) {
-            Log.i(TAG, "Sin ubicación para ${t.comercio}")
+            Log.i(TAG, "Sin ubicación para el movimiento ${t.id}")
             return
         }
-        Log.i(TAG, "${t.comercio}: precisión ${punto.accuracy.toInt()} m, de hace ${edadMs(punto) / 1000} s")
+        Log.i(TAG, "Movimiento ${t.id}: precisión ${punto.accuracy.toInt()} m, de hace ${edadMs(punto) / 1000} s")
         dao.ponerUbicacion(t.id, punto.latitude, punto.longitude, direccion(ctx, punto.latitude, punto.longitude))
     }
 

@@ -1,6 +1,7 @@
 package com.misfinanzas
 
 import com.misfinanzas.data.Transaccion
+import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
 
@@ -42,6 +43,14 @@ object Meses {
             }
             corte.atTime(12, 0).atZone(zona).toInstant().toEpochMilli()
         }
+
+    /** El mes en que se paga una mensualidad con esa [fecha]: lo contrario de [fechas]. */
+    fun mesDePago(fecha: Long, diaCorte: Int, diaLimite: Int, zona: ZoneId = ZoneId.systemDefault()): YearMonth {
+        val dia = Instant.ofEpochMilli(fecha).atZone(zona).toLocalDate()
+        return generateSequence(YearMonth.from(dia)) { it.plusMonths(1) }.first { mes ->
+            Instant.ofEpochMilli(fechas(mes, 1, diaCorte, diaLimite, zona).single()).atZone(zona).toLocalDate() >= dia
+        }
+    }
 
     fun mensualidades(
         compra: Transaccion,

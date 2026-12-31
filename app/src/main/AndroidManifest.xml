@@ -4,6 +4,10 @@
     <!-- Recordatorios de fecha límite de pago de las tarjetas -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Recordatorios de cobro por SMS, solo a quien tú actives -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <!-- Pedir huella, rostro o PIN al abrir la app -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
@@ -39,8 +43,11 @@
             android:name="com.google.android.geo.API_KEY"
             android:value="${MAPS_API_KEY}" />
 
+        <!-- configChanges: al girar no se vuelve a crear la pantalla, así no se pierde lo escrito en un formulario -->
         <activity
             android:name=".MainActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -51,6 +58,8 @@
         <!-- Ventana flotante de captura rápida que abre el widget -->
         <activity
             android:name=".CapturaRapidaActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
@@ -61,6 +70,7 @@
         <!-- Widget de split: elegir de qué split es, y la ventana flotante de "+ Gasto" -->
         <activity
             android:name=".widget.SplitWidgetConfigActivity"
+            android:screenOrientation="portrait"
             android:exported="true"
             android:excludeFromRecents="true"
             android:taskAffinity="">
@@ -70,6 +80,8 @@
         </activity>
         <activity
             android:name=".widget.SplitCapturaActivity"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""
@@ -91,6 +103,11 @@
         <!-- Botones "Sí, el viernes / Sí, el sábado / No fui" de la pregunta del sábado (Debo) -->
         <receiver
             android:name=".RespuestaDeudaReceiver"
+            android:exported="false" />
+
+        <!-- Resultado de cada SMS de cobro y los botones de su aviso -->
+        <receiver
+            android:name=".SmsCobrosReceiver"
             android:exported="false" />
 
         <!-- Redibuja el widget justo después de instalar una versión nueva -->

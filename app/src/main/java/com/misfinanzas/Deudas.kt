@@ -228,6 +228,7 @@ object Deudas {
 class DeudasWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         Deudas.preguntarSiFuiste(applicationContext)
+        runCatching { SmsCobros.revisar(applicationContext) }.onFailure { Bitacora.falla(applicationContext, Bitacora.Area.APP, "No pude revisar los recordatorios por SMS", it) }
         runCatching { Recibos.alDia(applicationContext) }.onFailure { Bitacora.falla(applicationContext, Bitacora.Area.DRIVE, "No pude buscar recibos", it) }
         runCatching { Documentos.recordar(applicationContext) }.onFailure { Bitacora.falla(applicationContext, Bitacora.Area.APP, "No pude recordar los documentos", it) }
         runCatching { Bitacora.alDia(applicationContext) }.onFailure { Bitacora.falla(applicationContext, Bitacora.Area.RESPALDO, "No pude subir la bitácora", it) }

@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
         RecordatorioPagoWorker.programar(applicationContext)
         Respaldo.programar(applicationContext)
         Cobros.programar(applicationContext)
+        SmsCobros.cargar(applicationContext)
         Deudas.programar(applicationContext)
         Escucha.programar(applicationContext)
         setContent {
@@ -74,6 +75,8 @@ class MainActivity : ComponentActivity() {
                         identificar = ::pedirIdentidad,
                         abrir = intent?.getStringExtra(Cobros.EXTRA_ABRIR),
                     )
+                    // Un aviso abre su pantalla una sola vez, no cada vez que desbloqueas.
+                    LaunchedEffect(Unit) { intent?.removeExtra(Cobros.EXTRA_ABRIR) }
                 }
             }
         }

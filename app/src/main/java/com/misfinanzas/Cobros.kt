@@ -65,6 +65,15 @@ object Cobros {
     fun vence(mes: YearMonth, dia: Int, zona: ZoneId = ZoneId.systemDefault()): Long =
         mes.atDay(dia.coerceIn(1, mes.lengthOfMonth())).atTime(12, 0).atZone(zona).toInstant().toEpochMilli()
 
+    /** El que sigue de un acuerdo al corriente, aunque su mes no haya empezado (aún no está guardado); null si ya se completó. */
+    fun siguiente(a: Acuerdo, suyos: List<Cobro>, zona: ZoneId = ZoneId.systemDefault()): Cobro? {
+        val desde = YearMonth.parse(a.desde)
+        val mes = suyos.maxOfOrNull { YearMonth.parse(it.mes) }?.plusMonths(1) ?: desde
+        val numero = (mes.year - desde.year) * 12 + (mes.monthValue - desde.monthValue) + 1
+        if (a.meses != null && numero > a.meses) return null
+        return Cobro(acuerdoId = a.id, mes = mes.toString(), numero = numero, monto = a.monto, vence = vence(mes, a.dia, zona))
+    }
+
     /** Una transferencia "es" el pago si el monto casi coincide (redondeos, comisión de $1–2). */
     fun coincide(abono: Double, cobro: Double): Boolean = abs(abono - cobro) <= max(2.0, cobro * 0.02)
 
@@ -75,30 +84,52 @@ object Cobros {
     /**
      * Una pareja te manda $80 por sus dos partes de Spotify: pendientes del mismo concepto y mes entre
      * los que alguna combinación de dos o más suma el depósito. No adivina quiénes (con montos iguales
-     * cualquier par sirve): devuelve el grupo completo y tú eliges.
+     * cualquier par sirve): devuelve el grupo completo y tú eliges. Después, lo que una misma persona te
+     * paga junto (la bici y la cena): por cada quien, sus pendientes más viejos.
      */
-    fun gruposParaDeposito(abono: Double, pendientes: List<Cobro>, conceptoDe: (Cobro) -> String?): List<List<Cobro>> =
-        pendientes
-            .groupBy { (conceptoDe(it) ?: "").trim().lowercase() to it.mes }
-            .values
-            .filter { g -> g.size in 2..12 && hayCombinacion(abono, g) }
+    fun gruposParaDeposito(abono: Double, pendientes: List<Cobro>, personaDe: (Cobro) -> String? = { null }, conceptoDe: (Cobro) -> String?): List<List<Cobro>> =
+        (pendientes.groupBy { (conceptoDe(it) ?: "").trim().lowercase() to it.mes }.values.filter { it.size <= 12 } +
+            pendientes.filter { personaDe(it) != null }.groupBy { Personas.clave(personaDe(it)!!) }.values.map { g -> g.sortedBy { it.vence }.take(12) })
+            .filter { g -> g.size >= 2 && hayCombinacion(abono, g) }
 
-    private fun hayCombinacion(abono: Double, g: List<Cobro>): Boolean =
-        (1 until (1 shl g.size)).any { bits ->
-            cubreVarios(abono, g.filterIndexed { i, _ -> bits and (1 shl i) != 0 })
+    private fun hayCombinacion(abono: Double, g: List<Cobro>) = combinacion(abono, g) != null
+
+    private fun combinacion(abono: Double, g: List<Cobro>): List<Cobro>? =
+        (1 until (1 shl g.size)).asSequence()
+            .map { bits -> g.filterIndexed { i, _ -> bits and (1 shl i) != 0 } }
+            .firstOrNull { cubreVarios(abono, it) }
+
+    /**
+     * Pendientes que parecen ya pagados con un depósito sin confirmar: ese dinero ya está en la cuenta. Cada
+     * depósito cubre un solo cobro (el que vence primero) o varios del mismo concepto o de la misma persona si suman eso.
+     */
+    fun yaDepositados(pendientes: List<Cobro>, ingresos: List<Transaccion>, fuera: Set<Long>, personaDe: (Cobro) -> String? = { null }, conceptoDe: (Cobro) -> String?): Set<Cobro> {
+        val libres = ingresos.filter { it.id !in fuera }.sortedBy { it.fecha }.toMutableList()
+        val cubiertos = mutableSetOf<Cobro>()
+        for (c in pendientes.sortedBy { it.vence }) {
+            val i = libres.indexOfFirst { coincide(it.monto, c.monto) && vigente(it, c) }
+            if (i >= 0) { libres.removeAt(i); cubiertos += c }
         }
+        for (t in libres) {
+            val quedan = pendientes.filter { it !in cubiertos && vigente(t, it) }
+            gruposParaDeposito(t.monto, quedan, personaDe, conceptoDe).firstOrNull()?.let { g -> cubiertos += combinacion(t.monto, g).orEmpty() }
+        }
+        return cubiertos
+    }
+
+    /** Un depósito muy anterior a la fecha no es de ese cobro. */
+    fun vigente(t: Transaccion, c: Cobro) = t.fecha >= c.vence - 25L * DIA_MS
 
     /** Un depósito que parece ser el pago de alguien. [varios]: cubre a dos o más a la vez; si no, es de uno de [candidatos]. */
     data class Deposito(val t: Transaccion, val candidatos: List<Cobro>, val varios: Boolean)
 
     /**
      * Depósitos por confirmar, uno por movimiento: primero los que cuadran con un solo pendiente (el más
-     * reciente de cada quien) y luego los que cubren a varios del mismo concepto. [fuera]: movimientos
+     * reciente de cada quien) y luego los que cubren a varios del mismo concepto o persona. [fuera]: movimientos
      * que ya se ligaron o de los que dijiste "No es esto".
      */
-    fun depositos(pendientes: List<Cobro>, ingresos: List<Transaccion>, fuera: Set<Long>, conceptoDe: (Cobro) -> String?): List<Deposito> {
+    fun depositos(pendientes: List<Cobro>, ingresos: List<Transaccion>, fuera: Set<Long>, personaDe: (Cobro) -> String? = { null }, conceptoDe: (Cobro) -> String?): List<Deposito> {
         val libres = ingresos.filter { it.id !in fuera }
-        fun vigente(t: Transaccion, c: Cobro) = t.fecha >= c.vence - 25L * DIA_MS
         val solos = pendientes
             .mapNotNull { c -> libres.firstOrNull { coincide(it.monto, c.monto) && vigente(it, c) }?.let { it to c } }
             .groupBy({ it.first }, { it.second })
@@ -106,7 +137,7 @@ object Cobros {
         val juntos = libres.mapNotNull { t ->
             val vigentes = pendientes.filter { vigente(t, it) }
             if (vigentes.any { coincide(t.monto, it.monto) }) null
-            else gruposParaDeposito(t.monto, vigentes, conceptoDe).firstOrNull()?.let { Deposito(t, it, varios = true) }
+            else gruposParaDeposito(t.monto, vigentes, personaDe, conceptoDe).firstOrNull()?.let { Deposito(t, it, varios = true) }
         }
         return (solos + juntos).sortedByDescending { it.t.fecha }
     }
@@ -233,7 +264,7 @@ object Cobros {
         val acuerdos = dao.observarAcuerdosUnaVez()
         val pendientes = dao.cobrosPendientes()
         val candidatos = pendientes.filter { coincide(monto, it.monto) }
-            .ifEmpty { gruposParaDeposito(monto, pendientes) { acuerdos[it.acuerdoId]?.concepto }.flatten() }
+            .ifEmpty { gruposParaDeposito(monto, pendientes, { acuerdos[it.acuerdoId]?.persona }) { acuerdos[it.acuerdoId]?.concepto }.flatten() }
         if (candidatos.isEmpty()) return
         val nombres = candidatos.mapNotNull { c -> acuerdos[c.acuerdoId]?.let { "${it.persona} (${it.concepto})" } }.distinct()
         notificar(

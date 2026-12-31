@@ -8,15 +8,20 @@ import com.misfinanzas.data.CategoriaComercio
 import com.misfinanzas.data.ClaveDescartada
 import com.misfinanzas.data.FinanzasDb
 import com.misfinanzas.data.NotificacionCruda
+import com.misfinanzas.data.TarjetaConfig
 import com.misfinanzas.data.Transaccion
 import com.misfinanzas.data.TransaccionDao
 import com.misfinanzas.widget.FinanzasWidget
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import kotlin.math.abs
 
 /** Llaves que evitan registrar dos veces la misma notificación. */
@@ -211,6 +216,7 @@ object Registro {
         val db = FinanzasDb.get(ctx)
         val dao = db.dao()
         var cargados = 0
+        val recorridos = mutableMapOf<String, (LocalDate) -> LocalDate>()
         db.withTransaction {
             // {"tarjetas": [{"nombre": "Mercado Pago", "diaLimite": 4}]}: corregir fechas de una tarjeta.
             val tarjetas = datos.optJSONArray("tarjetas")
@@ -219,10 +225,8 @@ object Registro {
                 for (i in 0 until tarjetas.length()) {
                     val c = tarjetas.getJSONObject(i)
                     val t = actuales[c.getString("nombre")] ?: continue
-                    dao.guardarTarjeta(t.copy(
-                        diaCorte = c.optInt("diaCorte", t.diaCorte),
-                        diaLimite = c.optInt("diaLimite", t.diaLimite),
-                    ))
+                    val nueva = t.copy(diaCorte = c.optInt("diaCorte", t.diaCorte), diaLimite = c.optInt("diaLimite", t.diaLimite))
+                    guardarTarjetaSinRefrescar(dao, nueva, LocalDate.now())?.let { recorridos[t.nombre] = it }
                 }
             }
             val nuevos = datos.optJSONArray("nuevos")
@@ -337,6 +341,8 @@ object Registro {
             }
         }
         archivo.delete()
+        // Fuera de la transacción: si el archivo viene mal, tampoco esto debe cambiar.
+        recorridos.forEach { (tarjeta, mover) -> EstadosTarjeta.recorrer(ctx, tarjeta, mover) }
         refrescarWidgets(ctx)
         Bitacora.anotar(ctx, Bitacora.Area.MOVIMIENTOS, "Cargué $cargados movimientos de tus estados")
         Log.i("Registro", "Importados $cargados movimientos de $ARCHIVO_IMPORTAR")
@@ -416,6 +422,58 @@ object Registro {
         if (antes.comercio != t.comercio || antes.categoria != t.categoria) dao.mensualidadesDe(Meses.prefijo(t.id)).forEach {
             dao.actualizar(it.copy(comercio = t.comercio, categoria = t.categoria))
         }
+        if (antes.tarjeta != t.tarjeta) {
+            // Se siguen pagando los mismos meses, ahora con los cortes de la otra tarjeta.
+            val (corteAntes, limiteAntes) = diasDe(dao, antes.tarjeta)
+            val (corte, limite) = diasDe(dao, t.tarjeta)
+            val cuotas = dao.mensualidadesDe(Meses.prefijo(t.id)).sortedBy { it.claveUnica?.substringAfterLast('|')?.toIntOrNull() }
+            if (cuotas.isNotEmpty()) {
+                val primerMes = Meses.mesDePago(cuotas.first().fecha, corteAntes, limiteAntes)
+                val fechas = Meses.fechas(primerMes, cuotas.size, corte, limite)
+                cuotas.forEachIndexed { i, c -> dao.actualizar(c.copy(tarjeta = t.tarjeta, fecha = fechas[i])) }
+            }
+        }
+    }
+
+    /** Día de corte y límite de pago; una que no es de crédito cobra como si venciera el día 1. */
+    private suspend fun diasDe(dao: TransaccionDao, tarjeta: String): Pair<Int, Int> {
+        val config = dao.tarjetasConfig().firstOrNull { it.nombre == tarjeta }
+        val limite = config?.diaLimite ?: 1
+        return (config?.diaCorte ?: limite) to limite
+    }
+
+    /** Guarda las fechas de una tarjeta. Si cambió el corte, lo que se guarda por corte se va con él. */
+    suspend fun guardarTarjeta(ctx: Context, t: TarjetaConfig, hoy: LocalDate = LocalDate.now()) {
+        val db = FinanzasDb.get(ctx)
+        val mover = db.withTransaction { guardarTarjetaSinRefrescar(db.dao(), t, hoy) } ?: return
+        EstadosTarjeta.recorrer(ctx, t.nombre, mover)
+        refrescarWidgets(ctx)
+    }
+
+    /**
+     * Mueve también las mensualidades que faltan y la marca de pagada. Regresa cómo recorrer lo que vive fuera de la
+     * base ([EstadosTarjeta.recorrer]), o null si el corte no cambió.
+     */
+    private suspend fun guardarTarjetaSinRefrescar(dao: TransaccionDao, t: TarjetaConfig, hoy: LocalDate): ((LocalDate) -> LocalDate)? {
+        val antes = dao.tarjetasConfig().firstOrNull { it.nombre == t.nombre }
+        if (antes == null || antes.diaCorte == t.diaCorte) {
+            dao.guardarTarjeta(t)
+            return null
+        }
+        val zona = ZoneId.systemDefault()
+        val ultimo = Ciclos.para(antes.diaCorte, antes.diaLimite, hoy).ultimoCorte
+        val mover = Ciclos.alCambiar(antes.diaCorte, antes.diaLimite, t.diaCorte, t.diaLimite, ultimo)
+        dao.observarMeses().first().filter { it.fuente == Meses.FUENTE && it.tarjeta == t.nombre }.forEach {
+            val dia = Instant.ofEpochMilli(it.fecha).atZone(zona).toLocalDate()
+            // Lo ya pagado se queda en su mes.
+            if (dia >= ultimo) dao.actualizar(it.copy(fecha = mover(dia).atTime(12, 0).atZone(zona).toInstant().toEpochMilli()))
+        }
+        val ahora = Ciclos.para(t.diaCorte, t.diaLimite, hoy).ultimoCorte
+        dao.guardarTarjeta(t.copy(
+            // Si el que tocaba pagar vuelve a quedar abierto, el que ahora sale como último es uno anterior, ya pagado.
+            pagadoCorte = if (mover(ultimo) > ahora) ahora.toEpochDay() else t.pagadoCorte?.let { mover(LocalDate.ofEpochDay(it)).toEpochDay() },
+        ))
+        return mover
     }
 
     /** Vuelve a repartir el monto y tu parte de [compra] entre las mensualidades que ya tiene. */
@@ -471,7 +529,12 @@ object Registro {
         descartarClaves(dao, quitar)
         // Lo que le habías agregado al que se va (split, nota, lugar) pasa al que se queda.
         val lugar = if (conservar.lat != null) conservar else quitar
+        // Como al juntar dos avisos: "cargo a tu cuenta" no dice dónde ni que fue compra; si el otro lo sabe, se queda eso.
+        val sinNombre = conservar.comercio.startsWith(BbvaParser.CARGO) && !quitar.comercio.startsWith(BbvaParser.CARGO)
+        val eraCompra = conservar.tipo == Tipos.TRANSFERENCIA && !conservar.entro && quitar.tipo == Tipos.GASTO
         dao.actualizar(conservar.copy(
+            tipo = if (eraCompra) Tipos.GASTO else conservar.tipo,
+            comercio = if (sinNombre) quitar.comercio else conservar.comercio,
             categoria = if (conservar.categoria == "Otros") quitar.categoria else conservar.categoria,
             miParte = conservar.miParte ?: quitar.miParte,
             nota = conservar.nota.ifBlank { quitar.nota },
@@ -511,11 +574,10 @@ object Registro {
     private suspend fun pasarAMesesSinRefrescar(ctx: Context, compra: Transaccion, meses: Int, primerMes: YearMonth) {
         require(meses >= 2 && compra.id != 0L)
         val dao = FinanzasDb.get(ctx).dao()
-        val config = dao.tarjetasConfig().firstOrNull { it.nombre == compra.tarjeta }
-        val diaLimite = config?.diaLimite ?: 1
+        val (diaCorte, diaLimite) = diasDe(dao, compra.tarjeta)
         dao.borrarMensualidades(Meses.prefijo(compra.id))
         dao.actualizar(compra.copy(tipo = Tipos.MSI))
-        Meses.mensualidades(compra, meses, primerMes, config?.diaCorte ?: diaLimite, diaLimite).forEach { dao.insertar(it) }
+        Meses.mensualidades(compra, meses, primerMes, diaCorte, diaLimite).forEach { dao.insertar(it) }
     }
 
     /** Regresa la compra a un gasto normal y borra sus mensualidades. */

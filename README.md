@@ -57,6 +57,9 @@ No está en la Play Store; se instala con ADB.
   - *Te deben*: cobros cada mes, a meses o de una vez (su parte de una suscripción, una compra que hiciste por
     alguien, un préstamo), con aviso cuando se atrasan. Si llega un depósito que parece su pago, sale en "Por
     confirmar": lo confirmas o tocas "No es esto".
+  - *Recordatorio por SMS* (opcional, por persona): el día que toca y cada semana hasta que pague, máximo 4 por pago, con
+    el desglose de lo que debe y tu CLABE si quieres. Si llega un depósito que parece suyo, no manda nada hasta que
+    lo confirmes. Los SMS salen de tu línea y los cobra tu plan.
   - *Le debes*: una libreta sin fecha fija (préstamos, clases que pagas después); también sugiere qué
     transferencia tuya fue un abono, o si es uno que ya habías anotado.
 - **Splits** (estilo Splitwise): viajes y cuentas compartidas. Quién pagó qué, repartos iguales o por
@@ -99,6 +102,7 @@ app/src/main/java/com/misfinanzas/
   Respaldo.kt         Respaldo semanal a Google Drive (+ carpetas de los splits)
   AjustesEnRespaldo.kt Los ajustes que viajan dentro del respaldo
   Cobros.kt           Lo que te deben (cobros y depósitos por confirmar)
+  SmsCobros.kt        Recordatorios de cobro por SMS
   Deudas.kt           Lo que debes (libretas)
   Personas.kt         Perfiles por persona
   Grupos.kt           Split: saldos, repartos, quién le paga a quién
